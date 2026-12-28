@@ -1,0 +1,6 @@
+{
+  "name": "농구 기록기",
+  "description": "경기 기록·시계·쿼터별 점수 이미지·엑셀 내보내기를 지원하는 오프라인 농구 스코어보드 및 기록 PWA",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
