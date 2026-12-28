@@ -63,7 +63,7 @@ export function LauncherView({ theme, onToggleTheme, onSelectMode }: LauncherVie
 
       <div className="flex flex-col items-center text-center mb-8">
         <img
-          src="/icon-192.png"
+          src="./icon-192.png"
           alt="농구 기록기 아이콘"
           className="w-20 h-20 rounded-2xl border border-line mb-4"
         />

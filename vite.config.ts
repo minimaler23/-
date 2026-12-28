@@ -7,6 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -14,7 +15,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
         manifest: {
-          id: '/',
+          id: './',
           name: '농구 기록기',
           short_name: '농구기록',
           description: '경기 기록·시계·쿼터별 점수 이미지·엑셀 내보내기를 지원하는 오프라인 농구 스코어보드 및 기록 PWA',
@@ -22,8 +23,8 @@ export default defineConfig(() => {
           background_color: '#090d16',
           display: 'standalone',
           orientation: 'any',
-          scope: '/',
-          start_url: '/',
+          scope: './',
+          start_url: './',
           lang: 'ko',
           icons: [
             {
