@@ -47,6 +47,16 @@ export const LITE_HEADERS =
     ','
   );
 
+export const TEAM_FULL_HEADERS =
+  '팀,2(성),2(시),2(%),3(성),3(시),3(%),자(성),자(시),자(%),오(리),디(리),합계,어시,스틸,블록,턴오버,파울,팀기여도,점수'.split(
+    ','
+  );
+
+export const TEAM_LITE_HEADERS =
+  '팀,2(성),2(시),2(%),3(성),3(시),3(%),자(성),자(시),자(%),파울,점수'.split(
+    ','
+  );
+
 export interface ModeConfig {
   mode: RecorderMode;
   storageKey: string;
@@ -69,10 +79,10 @@ export const MODE_CONFIGS: Record<RecorderMode, ModeConfig> = {
     backupPrefix: '스코어보드_백업_',
     excelFilename: '스코어보드_기록.xlsx',
     title: '기록 전용',
-    subtitle: '득점·리바·어시·스틸·블록·팀기여도 전체 기록',
+    subtitle: '경기 시계·24초·버저 포함 · 전체 기록·팀기여도',
     actions: FULL_ACTIONS,
     headers: FULL_HEADERS,
-    hasClock: false,
+    hasClock: true,
     hasFullStats: true,
   },
   lite: {
@@ -108,6 +118,39 @@ export const OT_LEN_MS = 300000; // 5 min
 export const SHOT_CLOCK_24_MS = 24000;
 export const SHOT_CLOCK_14_MS = 14000;
 export const MAX_GAME_LEN_MS = 5940000; // 99 min
+export const QUARTER_BREAK_MS = 120000; // 2 min (between 1-2Q and 3-4Q)
+export const HALFTIME_BREAK_MS = 900000; // 15 min (between 2-3Q)
+
+export interface QuarterBreakInfo {
+  label: string;
+  durationSec: number;
+  nextQuarter: number;
+}
+
+export function getQuarterBreakInfo(completedQuarter: number): QuarterBreakInfo | null {
+  if (completedQuarter === 1) {
+    return {
+      label: '1→2쿼터 휴식',
+      durationSec: QUARTER_BREAK_MS / 1000,
+      nextQuarter: 2,
+    };
+  }
+  if (completedQuarter === 2) {
+    return {
+      label: '하프타임 휴식',
+      durationSec: HALFTIME_BREAK_MS / 1000,
+      nextQuarter: 3,
+    };
+  }
+  if (completedQuarter === 3) {
+    return {
+      label: '3→4쿼터 휴식',
+      durationSec: QUARTER_BREAK_MS / 1000,
+      nextQuarter: 4,
+    };
+  }
+  return null;
+}
 
 export function getQuarterLabel(q: number): string {
   return q <= 4 ? `${q}쿼터` : `연장${q - 4}`;

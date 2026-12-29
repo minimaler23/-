@@ -85,6 +85,16 @@
   filter: drop-shadow(0 0 7px rgba(255, 229, 31, 0.28));
 }
 
+.led-cyan {
+  color: #38bdf8;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.36));
+}
+
+.led-emerald {
+  color: #4ade80;
+  filter: drop-shadow(0 0 10px rgba(74, 222, 128, 0.34));
+}
+
 @keyframes scoreFlash {
   0% {
     transform: scale(1);

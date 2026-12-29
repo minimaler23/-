@@ -1,13 +1,23 @@
 import { useState } from 'react';
-import { ArrowDownToLine, ChevronDown, ChevronUp, Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { POS_LABELS, TEAM_LETTERS } from '../lib/constants';
-import { getPosition } from '../lib/stats';
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { getQuarterLabel, playerKey, POS_LABELS, TEAM_LETTERS } from '../lib/constants';
+import { getActivePair, getActivePlayers, getPosition, getTeamName } from '../lib/stats';
 import type { AppStore, Game, Position, RecorderMode } from '../types';
 
 interface MembersDrawerProps {
   mode: RecorderMode;
   store: AppStore;
   game: Game;
+  quarter: number;
   defaultOpen: boolean;
   otherModeMemberCount: number;
   onAddMembers: (rawText: string, pos: Position) => void;
@@ -15,13 +25,23 @@ interface MembersDrawerProps {
   onRenameMember: (index: number, newName: string) => boolean;
   onTogglePosition: (index: number, pos: Exclude<Position, ''>) => void;
   onAssignTeam: (teamIndex: number, name: string) => void;
+  onSwapRotation: (teamIndex: number, memberName: string, targetNumber: number) => void;
+  onToggleExclude: (teamIndex: number, memberName: string) => void;
+  onRefillQuarter: (teamIndex: number) => void;
   onDeleteMember: (index: number) => void;
 }
+
+const TEAM_ROT_STYLES = [
+  'bg-accent/15 border-accent/55 text-accent',
+  'bg-[#10b981]/15 border-[#10b981]/55 text-[#059669] dark:text-[#4ade80]',
+  'bg-[#f59e0b]/15 border-[#f59e0b]/55 text-[#d97706] dark:text-[#fbbf24]',
+];
 
 export function MembersDrawer({
   mode,
   store,
   game,
+  quarter,
   defaultOpen,
   otherModeMemberCount,
   onAddMembers,
@@ -29,6 +49,9 @@ export function MembersDrawer({
   onRenameMember,
   onTogglePosition,
   onAssignTeam,
+  onSwapRotation,
+  onToggleExclude,
+  onRefillQuarter,
   onDeleteMember,
 }: MembersDrawerProps) {
   const [open, setOpen] = useState(defaultOpen);
@@ -52,6 +75,8 @@ export function MembersDrawer({
   };
 
   const otherModeLabel = mode === 'record' ? '간소화' : '기록 전용';
+  const activePair = getActivePair(game, quarter);
+  const hasAnyTeamMembers = game.teams.some((t) => t.length > 0);
 
   return (
     <div className="bg-surface border border-line rounded-2xl overflow-hidden">
@@ -76,7 +101,7 @@ export function MembersDrawer({
         <div className="px-3 sm:px-4 pb-4 pt-2 border-t border-line-subtle flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-ink-muted">
-              이름 옆의 {game.teams.map((_, t) => TEAM_LETTERS[t]).join('·')}를 눌러 팀을 정합니다. 이름을 누르면 수정됩니다.
+              이름 옆 번호로 로테이션 순서를 바꿀 수 있습니다(이미 사용 중인 번호 선택 시 맞교환). {game.teams.map((_, t) => TEAM_LETTERS[t]).join('·')}를 눌러 팀을 정하세요.
             </p>
             {otherModeMemberCount > 0 && (
               <button
@@ -123,18 +148,52 @@ export function MembersDrawer({
             </button>
           </div>
 
+          {hasAnyTeamMembers && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activePair.map((t) => {
+                const active = getActivePlayers(game, t);
+                return (
+                  <div
+                    key={t}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-inset border border-line-subtle text-xs"
+                  >
+                    <b className="text-ink">{getTeamName(game, t)}</b>
+                    <span className="text-ink-muted tabular-nums">{active.length}명</span>
+                    <button
+                      type="button"
+                      onClick={() => onRefillQuarter(t)}
+                      className="min-h-[26px] px-2 rounded-lg bg-surface hover:bg-surface-elevated border border-line text-[11px] font-semibold text-accent flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      {getQuarterLabel(quarter)} 다시 채우기
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {store.members.length === 0 ? (
             <p className="text-xs text-ink-muted py-3 text-center">등록된 멤버가 없습니다.</p>
           ) : (
-            <div className="grid gap-1.5 sm:grid-cols-2">
+            <div className="grid gap-1.5 lg:grid-cols-2">
               {store.members.map((n, i) => {
                 const isEditing = editingIndex === i;
                 const currentPos = getPosition(store, n);
+                const assignedTeam = game.teams.findIndex((team) => team.includes(n));
+                const isExcluded =
+                  assignedTeam >= 0 && Boolean(game.ex?.[playerKey(assignedTeam, n)]);
+                const teamActivePlayers =
+                  assignedTeam >= 0 ? getActivePlayers(game, assignedTeam) : [];
+                const rotNumber =
+                  assignedTeam >= 0 && !isExcluded ? teamActivePlayers.indexOf(n) + 1 : 0;
 
                 return (
                   <div
                     key={`${n}-${i}`}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-inset border border-line-subtle"
+                    className={`flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-inset border border-line-subtle ${
+                      isExcluded ? 'opacity-70' : ''
+                    }`}
                   >
                     {isEditing ? (
                       <>
@@ -172,6 +231,7 @@ export function MembersDrawer({
                       </>
                     ) : (
                       <>
+                        {/* 1. Name */}
                         <button
                           type="button"
                           onClick={() => {
@@ -179,12 +239,45 @@ export function MembersDrawer({
                             setEditingValue(n);
                           }}
                           aria-label={`${n} 이름 수정`}
-                          className="flex-1 min-w-0 min-h-[36px] text-left font-semibold text-sm text-ink hover:text-accent flex items-center gap-1 truncate cursor-pointer"
+                          className={`flex-1 min-w-[74px] min-h-[34px] text-left font-semibold text-sm text-ink hover:text-accent flex items-center gap-1 truncate cursor-pointer ${
+                            isExcluded ? 'line-through text-ink-muted' : ''
+                          }`}
                         >
                           <span className="truncate">{n}</span>
                           <Pencil className="w-3 h-3 opacity-45 shrink-0" />
                         </button>
 
+                        {/* 2. Rotation Number Select (Between Name and Position) */}
+                        {assignedTeam >= 0 && !isExcluded && teamActivePlayers.length > 0 && (
+                          <select
+                            value={rotNumber}
+                            aria-label={`${n} 로테이션 번호`}
+                            onChange={(e) =>
+                              onSwapRotation(assignedTeam, n, Number(e.target.value))
+                            }
+                            className={`w-[60px] min-h-[34px] px-1.5 rounded-lg border text-xs font-bold tabular-nums outline-none shrink-0 cursor-pointer ${
+                              TEAM_ROT_STYLES[assignedTeam] ||
+                              'bg-surface border-line text-ink'
+                            }`}
+                          >
+                            {teamActivePlayers.map((_, k) => (
+                              <option
+                                key={k}
+                                value={k + 1}
+                                className="bg-surface text-ink font-semibold"
+                              >
+                                {k + 1}번
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {assignedTeam >= 0 && isExcluded && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-line/60 text-[10px] font-semibold text-ink-muted shrink-0">
+                            제외됨
+                          </span>
+                        )}
+
+                        {/* 3. Position Buttons */}
                         <div className="flex gap-1 shrink-0">
                           {(['G', 'F', 'C'] as const).map((k) => (
                             <button
@@ -202,7 +295,8 @@ export function MembersDrawer({
                           ))}
                         </div>
 
-                        <div className="flex gap-1 pl-1.5 border-l border-line shrink-0">
+                        {/* 4. Team Assignment + Exclude/Restore + Delete */}
+                        <div className="flex items-center gap-1 pl-1.5 border-l border-line shrink-0 ml-auto">
                           {game.teams.map((teamMembers, t) => {
                             const active = teamMembers.includes(n);
                             return (
@@ -210,7 +304,7 @@ export function MembersDrawer({
                                 key={t}
                                 type="button"
                                 onClick={() => onAssignTeam(t, n)}
-                                className={`min-h-[34px] min-w-[30px] px-2 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                                className={`min-h-[34px] min-w-[28px] px-2 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
                                   active
                                     ? 'bg-accent border-accent text-accent-ink'
                                     : 'bg-surface border-line text-ink-muted hover:text-ink'
@@ -220,16 +314,30 @@ export function MembersDrawer({
                               </button>
                             );
                           })}
-                        </div>
 
-                        <button
-                          type="button"
-                          onClick={() => onDeleteMember(i)}
-                          aria-label={`${n} 명단에서 삭제`}
-                          className="min-h-[34px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-[#ef4444] hover:bg-[#dc2626]/10 shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          {assignedTeam >= 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleExclude(assignedTeam, n)}
+                              className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                isExcluded
+                                  ? 'bg-accent/15 border-accent/60 text-accent'
+                                  : 'bg-surface border-line text-ink-muted hover:border-[#f59e0b]/60 hover:text-ink'
+                              }`}
+                            >
+                              {isExcluded ? '복귀' : '제외'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => onDeleteMember(i)}
+                            aria-label={`${n} 명단에서 삭제`}
+                            className="min-h-[34px] min-w-[30px] flex items-center justify-center rounded-lg text-ink-muted hover:text-[#ef4444] hover:bg-[#dc2626]/10 shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </>
                     )}
                   </div>

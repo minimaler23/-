@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { playerKey, POS_LABELS, getQuarterLabel } from '../lib/constants';
 import {
   getPosition,
@@ -20,6 +20,8 @@ interface TeamRosterPanelProps {
   gameMode: boolean;
   compact?: boolean;
   showRemoveButton?: boolean;
+  hasPossession?: boolean;
+  onTogglePossession?: (teamIndex: number) => void;
   onSelectPlayer: (key: string) => void;
   onToggleInQuarter: (teamIndex: number, name: string) => void;
   onToggleTeamColor: (teamIndex: number) => void;
@@ -37,6 +39,8 @@ export function TeamRosterPanel({
   gameMode,
   compact = false,
   showRemoveButton = false,
+  hasPossession = false,
+  onTogglePossession,
   onSelectPlayer,
   onToggleInQuarter,
   onToggleTeamColor,
@@ -65,7 +69,9 @@ export function TeamRosterPanel({
   const onBench = visiblePlayers.filter(
     (n) => !(game.q[playerKey(teamIndex, n)] || []).includes(quarter)
   );
-  const collapseBench = onCourt.length >= 5 && onBench.length > 0;
+  const fiveSet = onCourt.length >= 5;
+  const collapseBench = fiveSet && onBench.length > 0;
+  const showLegend = !fiveSet;
 
   const renderPlayerRow = (n: string, isOnCourt: boolean, hideInBtn: boolean) => {
     const k = playerKey(teamIndex, n);
@@ -81,7 +87,13 @@ export function TeamRosterPanel({
           type="button"
           onClick={() => onSelectPlayer(k)}
           className={`flex-1 min-w-0 ${
-            compact ? 'min-h-[42px] px-1.5 py-1' : 'min-h-[48px] px-2 py-1.5'
+            compact
+              ? gameMode
+                ? 'min-h-[38px] [@media(max-height:520px)]:min-h-[34px] px-1.5 py-0.5'
+                : 'min-h-[42px] px-1.5 py-1'
+              : gameMode
+                ? 'min-h-[42px] [@media(max-height:520px)]:min-h-[34px] px-2 py-1'
+                : 'min-h-[48px] px-2 py-1.5'
           } rounded-xl border flex flex-col items-center justify-center transition-all cursor-pointer ${
             isSelected
               ? 'bg-accent border-accent text-accent-ink shadow-[0_0_14px_rgba(14,165,255,0.35)] font-bold'
@@ -110,7 +122,7 @@ export function TeamRosterPanel({
           </span>
           {(p || st.pts > 0 || st.pf > 0) && (
             <span
-              className={`text-[11px] leading-tight mt-1 tabular-nums flex flex-wrap items-center justify-center gap-1 ${
+              className={`text-[11px] leading-tight mt-0.5 tabular-nums flex flex-wrap items-center justify-center gap-1 ${
                 isSelected ? 'opacity-95' : 'text-ink-muted'
               }`}
             >
@@ -138,7 +150,7 @@ export function TeamRosterPanel({
                       : st.pf >= 5
                         ? 'text-[#ef4444] font-bold'
                         : st.pf === 4
-                          ? 'text-[#d97706] dark:text-[#fbbf24] font-bold'
+                          ? 'text-[#d97706] font-bold'
                           : ''
                   }
                 >
@@ -175,55 +187,79 @@ export function TeamRosterPanel({
 
   return (
     <div
-      className={`bg-surface border border-line-subtle rounded-2xl flex flex-col min-w-0 ${
-        compact ? 'p-2 sm:p-2.5 gap-1.5' : 'p-2.5 sm:p-3 gap-2'
-      }`}
+      className={`bg-surface border rounded-2xl flex flex-col min-w-0 transition-all ${
+        gameMode && hasPossession
+          ? 'border-[#f97316] ring-1 ring-[#f97316]/60 shadow-[0_0_16px_rgba(249,115,22,0.22)]'
+          : 'border-line-subtle'
+      } ${compact || gameMode ? 'p-1.5 sm:p-2.5 gap-1' : 'p-2.5 sm:p-3 gap-2'}`}
     >
-      <div className="flex flex-col items-center gap-1 pb-1 border-b border-line-subtle">
-        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+      <div className={`flex flex-col items-center gap-1 border-b border-line-subtle ${gameMode ? 'pb-1' : 'pb-1.5'}`}>
+        <div className="flex items-center justify-center gap-1.5 flex-wrap w-full">
           <h3 className="text-sm sm:text-base font-bold text-ink truncate max-w-[140px]">
             {teamLabel}
           </h3>
+          {gameMode && onTogglePossession && (
+            <button
+              type="button"
+              onClick={() => onTogglePossession(teamIndex)}
+              title="공격권 전환"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+                hasPossession
+                  ? 'bg-[#f97316] border-[#fb923c] text-white shadow-[0_0_10px_rgba(249,115,22,0.4)]'
+                  : 'bg-surface-inset border-line text-ink-muted hover:text-ink'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  hasPossession ? 'bg-white' : 'bg-ink-muted/60'
+                }`}
+              />
+              공격
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onToggleTeamColor(teamIndex)}
             aria-label="팀 유니폼 색 바꾸기"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-inset border border-line hover:border-accent/60 text-[11px] font-semibold text-ink whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-inset border border-line hover:border-accent/60 text-[11px] font-semibold text-ink whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span
-              className={`w-3 h-3 rounded-full border border-[#888] ${
+              className={`w-2.5 h-2.5 rounded-full border border-[#888] ${
                 jersey === 'b' ? 'bg-[#111]' : 'bg-white'
               }`}
             />
             {jersey === 'b' ? '블랙' : '화이트'}
           </button>
+          {collapseBench && (
+            <button
+              type="button"
+              onClick={() => setBenchOpen((prev) => !prev)}
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-surface-inset border border-line hover:border-accent/60 text-[11px] font-semibold text-ink-soft whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {benchOpen ? '닫기' : `교체(${onBench.length})`}
+            </button>
+          )}
         </div>
-        <span className="text-[11px] text-ink-muted">✓ = {getQuarterLabel(quarter)} 출전</span>
+        {showLegend && (
+          <span className="text-[11px] text-ink-muted">✓ = {getQuarterLabel(quarter)} 출전</span>
+        )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className={`flex flex-col ${gameMode ? 'gap-1' : 'gap-1.5'}`}>
         {visiblePlayers.length === 0 ? (
           <p className="text-xs text-ink-muted text-center py-4">선수를 추가하세요</p>
         ) : collapseBench ? (
           <>
             {onCourt.map((n) => renderPlayerRow(n, true, !benchOpen))}
-            <button
-              type="button"
-              onClick={() => setBenchOpen((prev) => !prev)}
-              className="min-h-[38px] mt-1 px-2.5 rounded-xl border border-line bg-surface-inset hover:bg-surface-elevated text-xs text-ink-soft font-medium flex items-center justify-between gap-1 cursor-pointer"
-            >
-              <span className="truncate">벤치 {onBench.length}명</span>
-              {benchOpen ? (
-                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-              )}
-            </button>
             {benchOpen && onBench.map((n) => renderPlayerRow(n, false, false))}
           </>
         ) : (
           visiblePlayers.map((n) =>
-            renderPlayerRow(n, (game.q[playerKey(teamIndex, n)] || []).includes(quarter), false)
+            renderPlayerRow(
+              n,
+              (game.q[playerKey(teamIndex, n)] || []).includes(quarter),
+              fiveSet
+            )
           )
         )}
       </div>

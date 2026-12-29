@@ -143,6 +143,7 @@ export function getRecentGameShortcut(): import('../types').RecentGameShortcut |
 }
 
 const THEME_KEY = 'sb-theme';
+const MUTE_KEY = 'sb-muted';
 
 export function loadTheme(): 'dark' | 'light' {
   try {
@@ -155,6 +156,22 @@ export function loadTheme(): 'dark' | 'light' {
 export function saveTheme(theme: 'dark' | 'light'): void {
   try {
     localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
   } catch {
     // Ignore
   }
@@ -177,6 +194,7 @@ export function ensureAudioContext(): void {
 }
 
 export function playBuzzer(): void {
+  if (loadMuted()) return;
   try {
     ensureAudioContext();
     if (!audioCtx) return;

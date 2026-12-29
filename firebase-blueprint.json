@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "ClockRoom": {
+      "title": "ClockRoom",
+      "description": "Shared real-time basketball game clock and scoreboard display state identified by a 6-character uppercase room code. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "6-character uppercase alphanumeric room code matching the document ID.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "gameClockMs": {
+          "type": "number",
+          "description": "Remaining game clock in milliseconds at updatedAtMs (0 to 5940000)."
+        },
+        "shotClockMs": {
+          "type": "number",
+          "description": "Remaining shot clock in milliseconds at updatedAtMs (0 to 24000)."
+        },
+        "running": {
+          "type": "boolean",
+          "description": "Whether the game and shot clocks are currently counting down."
+        },
+        "quarter": {
+          "type": "number",
+          "description": "Current quarter index (1 to 7, where 5-7 are OT1-OT3)."
+        },
+        "defaultLenMs": {
+          "type": "number",
+          "description": "Default quarter length in milliseconds for reset (60000 to 5940000)."
+        },
+        "teamAName": {
+          "type": "string",
+          "description": "Display label for team A.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "teamBName": {
+          "type": "string",
+          "description": "Display label for team B.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "teamAScore": {
+          "type": "number",
+          "description": "Total score for team A (0 to 999)."
+        },
+        "teamBScore": {
+          "type": "number",
+          "description": "Total score for team B (0 to 999)."
+        },
+        "teamAFouls": {
+          "type": "number",
+          "description": "Current quarter team fouls for team A (0 to 99)."
+        },
+        "teamBFouls": {
+          "type": "number",
+          "description": "Current quarter team fouls for team B (0 to 99)."
+        },
+        "swapped": {
+          "type": "boolean",
+          "description": "Whether court sides are swapped horizontally."
+        },
+        "buzzerSeq": {
+          "type": "number",
+          "description": "Monotonic counter incremented when the buzzer is triggered."
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when gameClockMs/shotClockMs snapshot was captured."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on room creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "roomId",
+        "gameClockMs",
+        "shotClockMs",
+        "running",
+        "quarter",
+        "defaultLenMs",
+        "teamAName",
+        "teamBName",
+        "teamAScore",
+        "teamBScore",
+        "teamAFouls",
+        "teamBFouls",
+        "swapped",
+        "buzzerSeq",
+        "updatedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/clockRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/ClockRoom"
+      },
+      "description": "Ephemeral room-code synchronized basketball clock and scoreboard display documents."
+    }
+  }
+}

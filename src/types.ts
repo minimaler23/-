@@ -131,3 +131,21 @@ export interface BackupPayload {
   pos: Record<string, Position>;
   games: Game[];
 }
+
+export interface ClockRoomState {
+  roomId: string;
+  gameClockMs: number;
+  shotClockMs: number;
+  running: boolean;
+  quarter: number;
+  defaultLenMs: number;
+  teamAName: string;
+  teamBName: string;
+  teamAScore: number;
+  teamBScore: number;
+  teamAFouls: number;
+  teamBFouls: number;
+  swapped: boolean;
+  buzzerSeq: number;
+  updatedAtMs: number;
+}

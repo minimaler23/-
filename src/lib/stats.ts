@@ -194,6 +194,88 @@ export function computePlayerStatRow(
   ];
 }
 
+export function computeTeamStatRow(
+  game: Game,
+  teamIndex: number,
+  mode: RecorderMode
+): (string | number)[] {
+  const config = MODE_CONFIGS[mode];
+  const prefix = `${teamIndex}:`;
+  const c: Record<StatKey, number> = {
+    '2m': 0,
+    '2x': 0,
+    '3m': 0,
+    '3x': 0,
+    fm: 0,
+    fx: 0,
+    or: 0,
+    dr: 0,
+    as: 0,
+    st: 0,
+    bk: 0,
+    to: 0,
+    pf: 0,
+  };
+  let hasLog = false;
+  for (const e of game.log) {
+    if (e.p.startsWith(prefix)) {
+      c[e.k] = (c[e.k] || 0) + 1;
+      hasLog = true;
+    }
+  }
+
+  const pct = (m: number, x: number): number | '' => (m + x ? m / (m + x) : '');
+  const pts = c['2m'] * 2 + c['3m'] * 3 + c.fm;
+  const teamLabel = getTeamName(game, teamIndex);
+
+  if (!config.hasFullStats) {
+    return [
+      teamLabel,
+      c['2m'],
+      c['2m'] + c['2x'],
+      pct(c['2m'], c['2x']),
+      c['3m'],
+      c['3m'] + c['3x'],
+      pct(c['3m'], c['3x']),
+      c.fm,
+      c.fm + c.fx,
+      pct(c.fm, c.fx),
+      c.pf,
+      pts,
+    ];
+  }
+
+  const eff =
+    pts +
+    c.or * 1.3 +
+    c.dr +
+    (c.as + c.st + c.bk) * 1.3 -
+    (c['2x'] + c['3x'] + c.fx + c.to * 1.3);
+
+  return [
+    teamLabel,
+    c['2m'],
+    c['2m'] + c['2x'],
+    pct(c['2m'], c['2x']),
+    c['3m'],
+    c['3m'] + c['3x'],
+    pct(c['3m'], c['3x']),
+    c.fm,
+    c.fm + c.fx,
+    pct(c.fm, c.fx),
+    c.or,
+    c.dr,
+    c.or + c.dr,
+    c.as,
+    c.st,
+    c.bk,
+    c.to,
+    c.pf,
+    hasLog ? eff : '',
+    pts,
+  ];
+}
+
 export function computeTeamTotal(game: Game, teamIndex: number): number {
   let sum = 0;
   for (const e of game.log) {

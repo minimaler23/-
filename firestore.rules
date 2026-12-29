@@ -1,0 +1,118 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoomId(id) {
+      return id is string && id.size() == 6 && id.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidClockRoom(data) {
+      return data.keys().hasAll([
+          'roomId',
+          'gameClockMs',
+          'shotClockMs',
+          'running',
+          'quarter',
+          'defaultLenMs',
+          'teamAName',
+          'teamBName',
+          'teamAScore',
+          'teamBScore',
+          'teamAFouls',
+          'teamBFouls',
+          'swapped',
+          'buzzerSeq',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId',
+          'gameClockMs',
+          'shotClockMs',
+          'running',
+          'quarter',
+          'defaultLenMs',
+          'teamAName',
+          'teamBName',
+          'teamAScore',
+          'teamBScore',
+          'teamAFouls',
+          'teamBFouls',
+          'swapped',
+          'buzzerSeq',
+          'updatedAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidRoomId(data.roomId)
+        && isValidNumberRange(data.gameClockMs, 0, 5940000)
+        && isValidNumberRange(data.shotClockMs, 0, 24000)
+        && data.running is bool
+        && isValidNumberRange(data.quarter, 1, 7)
+        && isValidNumberRange(data.defaultLenMs, 60000, 5940000)
+        && data.teamAName is string && data.teamAName.size() >= 1 && data.teamAName.size() <= 20
+        && data.teamBName is string && data.teamBName.size() >= 1 && data.teamBName.size() <= 20
+        && isValidNumberRange(data.teamAScore, 0, 999)
+        && isValidNumberRange(data.teamBScore, 0, 999)
+        && isValidNumberRange(data.teamAFouls, 0, 99)
+        && isValidNumberRange(data.teamBFouls, 0, 99)
+        && data.swapped is bool
+        && isValidNumberRange(data.buzzerSeq, 0, 999999)
+        && isValidNumberRange(data.updatedAtMs, 1000000000000, 4102444800000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Room-code-based live basketball clock & scoreboard sync (no PII stored, list denied)
+    match /clockRooms/{roomId} {
+      allow get: if isValidRoomId(roomId);
+      allow list: if false;
+      allow create: if isValidRoomId(roomId)
+        && isValidClockRoom(incoming())
+        && incoming().roomId == roomId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidRoomId(roomId)
+        && isValidClockRoom(incoming())
+        && incoming().roomId == existing().roomId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameClockMs',
+          'shotClockMs',
+          'running',
+          'quarter',
+          'defaultLenMs',
+          'teamAName',
+          'teamBName',
+          'teamAScore',
+          'teamBScore',
+          'teamAFouls',
+          'teamBFouls',
+          'swapped',
+          'buzzerSeq',
+          'updatedAtMs',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Game, GameMode, ThemeMode } from '../types';
+import { DateTimeField } from './GameInfoInput';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface MenuDrawerProps {
@@ -160,7 +161,7 @@ export function MenuDrawer({
         </button>
       )}
 
-      <label className="col-span-2 sm:col-span-1 flex flex-col gap-1">
+      <label className="col-span-2 flex flex-col gap-1">
         <span className="text-xs text-ink-muted">장소 (점수 이미지에 표시)</span>
         <input
           type="text"
@@ -173,15 +174,10 @@ export function MenuDrawer({
         />
       </label>
 
-      <label className="col-span-2 sm:col-span-1 flex flex-col gap-1">
+      <div className="col-span-2 flex flex-col gap-1">
         <span className="text-xs text-ink-muted">날짜·시간</span>
-        <input
-          type="datetime-local"
-          value={game.date}
-          onChange={(e) => onDateChange(e.target.value)}
-          className="w-full min-h-[42px] px-3 rounded-xl bg-surface-inset border border-line focus:border-accent text-sm text-ink outline-none tabular-nums"
-        />
-      </label>
+        <DateTimeField value={game.date} onChange={onDateChange} compact />
+      </div>
 
       <label className="col-span-2 flex flex-col gap-1">
         <span className="text-xs text-ink-muted">경기 방식</span>

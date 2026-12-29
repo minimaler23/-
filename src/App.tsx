@@ -3,7 +3,9 @@ import {
   CheckCircle2,
   ChevronLeft,
   ClipboardCopy,
+  ClipboardList,
   Image as ImageIcon,
+  Maximize2,
   MessageSquare,
   Moon,
   MoreHorizontal,
@@ -11,9 +13,12 @@ import {
   Send,
   Sun,
   Trophy,
+  Wifi,
   X,
 } from 'lucide-react';
-import { ActionPad } from './components/ActionPad';
+import { BreakTimerModal, type BreakTimerState } from './components/BreakTimerModal';
+import { ClockFullscreenModal } from './components/ClockFullscreenModal';
+import { GameInfoCard } from './components/GameInfoInput';
 import { ImagePreviewModal } from './components/ImagePreviewModal';
 import { LauncherView } from './components/LauncherView';
 import { MembersDrawer } from './components/MembersDrawer';
@@ -21,26 +26,41 @@ import { MenuDrawer } from './components/MenuDrawer';
 import { MobileActionDock } from './components/MobileActionDock';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PlayerDetailModal } from './components/PlayerDetailModal';
-import { RotationDrawer } from './components/RotationDrawer';
+import { RecordFullscreenModal } from './components/RecordFullscreenModal';
+import { RemoteClockView } from './components/RemoteClockView';
 import { QuarterScoreTable, QuarterSelector, Scoreboard } from './components/Scoreboard';
 import { StatsModal } from './components/StatsModal';
 import { TeamRosterPanel } from './components/TeamRosterPanel';
 import { TimeoutModal } from './components/TimeoutModal';
 import {
+  buildClockShareUrl,
+  computeLiveClocks,
+  createClockRoom,
+  generateRoomId,
+  normalizeRoomId,
+  subscribeClockRoom,
+  updateClockRoom,
+} from './lib/clockSync';
+import {
   ACTION_COLORS,
   DEFAULT_GAME_LEN_MS,
   getLocalNowISO,
+  getQuarterBreakInfo,
   getQuarterLabel,
   getQuarterList,
   getQuarterShort,
+  HALFTIME_BREAK_MS,
   MAX_GAME_LEN_MS,
   MODE_CONFIGS,
   OT_LEN_MS,
   PAIR_COMBOS,
   parsePlayerKey,
   playerKey,
+  QUARTER_BREAK_MS,
   SHOT_CLOCK_14_MS,
   SHOT_CLOCK_24_MS,
+  TEAM_FULL_HEADERS,
+  TEAM_LITE_HEADERS,
 } from './lib/constants';
 import { copyScoreImage } from './lib/scoreCanvas';
 import {
@@ -52,6 +72,8 @@ import {
   buildResultTSV,
   buildSummaryText,
   computePlayerStatRow,
+  computeTeamFouls,
+  computeTeamStatRow,
   computeTeamTotal,
   countGamesOnDay,
   ensureGameId,
@@ -62,6 +84,7 @@ import {
   getPosition,
   getQuarterClock,
   getQuickStatsMap,
+  getTeamJerseyColor,
   getTeamName,
   getTeamTimeouts,
   isThreeTeamMode,
@@ -99,8 +122,15 @@ function readInitialView(): AppView {
   return 'home';
 }
 
+function readClockRoomFromHash(): string | null {
+  const hash = window.location.hash.replace('#', '');
+  if (!hash.startsWith('clock/')) return null;
+  return normalizeRoomId(hash.slice('clock/'.length));
+}
+
 export default function App() {
   const [view, setView] = useState<AppView>(readInitialView);
+  const [remoteClockRoomId, setRemoteClockRoomId] = useState<string | null>(readClockRoomFromHash);
   const [pendingGameIndex, setPendingGameIndex] = useState<number | undefined>(undefined);
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
 
@@ -114,20 +144,30 @@ export default function App() {
   }, []);
 
   const handleSelectMode = useCallback((mode: RecorderMode, gameIndex?: number) => {
+    setRemoteClockRoomId(null);
     setPendingGameIndex(gameIndex);
     window.location.hash = mode;
     setView(mode);
   }, []);
 
+  const handleJoinClockRoom = useCallback((roomId: string) => {
+    setRemoteClockRoomId(roomId);
+    window.location.hash = `clock/${roomId}`;
+  }, []);
+
   const handleBackHome = useCallback(() => {
     void setWakeLock(false);
+    setRemoteClockRoomId(null);
     setPendingGameIndex(undefined);
     window.location.hash = '';
     setView('home');
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => setView(readInitialView());
+    const onHashChange = () => {
+      setRemoteClockRoomId(readClockRoomFromHash());
+      setView(readInitialView());
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -135,11 +175,14 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-canvas text-ink transition-colors">
       <OfflineIndicator />
-      {view === 'home' ? (
+      {remoteClockRoomId ? (
+        <RemoteClockView roomId={remoteClockRoomId} onExit={handleBackHome} />
+      ) : view === 'home' ? (
         <LauncherView
           theme={theme}
           onToggleTheme={handleToggleTheme}
           onSelectMode={handleSelectMode}
+          onJoinClockRoom={handleJoinClockRoom}
         />
       ) : (
         <RecorderWorkspace
@@ -198,24 +241,32 @@ function RecorderWorkspace({
     teamName: string;
     seconds: 60 | 30;
   } | null>(null);
+  const [breakState, setBreakState] = useState<BreakTimerState | null>(null);
   const [previewImg, setPreviewImg] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showAdj, setShowAdj] = useState<boolean>(false);
   const [running, setRunning] = useState<boolean>(false);
+  const [clockFullscreenOpen, setClockFullscreenOpen] = useState<boolean>(false);
+  const [recordFullscreenOpen, setRecordFullscreenOpen] = useState<boolean>(false);
+  const [clockRoomId, setClockRoomId] = useState<string | null>(null);
+  const [clockSyncBusy, setClockSyncBusy] = useState<boolean>(false);
 
   const toastTimerRef = useRef<number | null>(null);
-  const statusTimerRef = useRef<number | null>(null);
   const lastTickRef = useRef<number>(0);
   const storeRef = useRef<AppStore>(store);
   const quarterRef = useRef<number>(quarter);
   const runningRef = useRef<boolean>(running);
   const selectedKeyRef = useRef<string | null>(selectedKey);
+  const clockRoomIdRef = useRef<string | null>(null);
+  const buzzerSeqRef = useRef<number>(0);
+  const lastLocalPushAtMsRef = useRef<number>(0);
+  const lastDisplayKeyRef = useRef<string>('');
 
   storeRef.current = store;
   quarterRef.current = quarter;
   runningRef.current = running;
   selectedKeyRef.current = selectedKey;
+  clockRoomIdRef.current = clockRoomId;
 
   const game = store.games[store.i] || store.games[0];
   const gameNo = getGameNumber(store.games, store.i);
@@ -267,11 +318,12 @@ function RecorderWorkspace({
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 1700);
   }, []);
 
-  const flashStatus = useCallback((msg: string) => {
-    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
-    setStatusMsg(msg);
-    statusTimerRef.current = window.setTimeout(() => setStatusMsg(null), 3500);
-  }, []);
+  const flashStatus = useCallback(
+    (msg: string) => {
+      showToast(msg);
+    },
+    [showToast]
+  );
 
   const updateCurrentGame = useCallback((updater: (g: Game) => Game) => {
     setStore((prev) => {
@@ -285,7 +337,7 @@ function RecorderWorkspace({
     setStore((prev) => ({ ...prev, lastBackup: Date.now() }));
   }, []);
 
-  // Clock tick loop for lite mode
+  // Clock tick loop for clock-enabled modes
   useEffect(() => {
     if (!config.hasClock || !running) return;
     lastTickRef.current = Date.now();
@@ -296,18 +348,17 @@ function RecorderWorkspace({
       const delta = now - lastTickRef.current;
       lastTickRef.current = now;
 
-      let shouldStop = false;
+      const curStore = storeRef.current;
+      const curGame = curStore.games[curStore.i];
+      const q = quarterRef.current;
+      const currentClk = getQuarterClock(curGame, q);
+      const nextG = Math.max(0, currentClk.g - delta);
+      const nextS = Math.max(0, currentClk.s - delta);
+      const gameExpired = currentClk.g > 0 && nextG === 0;
+      const shouldStop = nextG === 0 || nextS === 0;
+
       setStore((prev) => {
         const g = prev.games[prev.i];
-        const q = quarterRef.current;
-        const currentClk = getQuarterClock(g, q);
-        const nextG = Math.max(0, currentClk.g - delta);
-        const nextS = Math.max(0, currentClk.s - delta);
-
-        if (nextG === 0 || nextS === 0) {
-          shouldStop = true;
-        }
-
         const games = [...prev.games];
         games[prev.i] = {
           ...g,
@@ -322,11 +373,38 @@ function RecorderWorkspace({
       if (shouldStop) {
         setRunning(false);
         playBuzzer();
+        buzzerSeqRef.current += 1;
+        if (clockRoomIdRef.current) {
+          const ts = Date.now();
+          lastLocalPushAtMsRef.current = ts;
+          void updateClockRoom(clockRoomIdRef.current, {
+            gameClockMs: nextG,
+            shotClockMs: nextS,
+            running: false,
+            buzzerSeq: buzzerSeqRef.current,
+            updatedAtMs: ts,
+          }).catch(() => {});
+        }
+        if (gameExpired) {
+          const breakInfo = getQuarterBreakInfo(q);
+          if (breakInfo) {
+            setBreakState({
+              label: breakInfo.label,
+              durationSec: breakInfo.durationSec,
+              nextQuarter: breakInfo.nextQuarter,
+            });
+            showToast(
+              `${getQuarterLabel(q)} 종료! ${breakInfo.label} (${breakInfo.durationSec / 60}분)`
+            );
+          } else {
+            showToast(`${getQuarterLabel(q)} 종료!`);
+          }
+        }
       }
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [config.hasClock, running]);
+  }, [config.hasClock, running, showToast]);
 
   const handleClockAction = useCallback(
     (action: string) => {
@@ -339,6 +417,7 @@ function RecorderWorkspace({
 
       if (action === 'run') {
         const nextRun = !runningRef.current && clk.g > 0;
+        const nextShot = nextRun && clk.s <= 0 ? SHOT_CLOCK_24_MS : clk.s;
         if (nextRun && clk.s <= 0) {
           updateCurrentGame((prevG) => ({
             ...prevG,
@@ -347,6 +426,18 @@ function RecorderWorkspace({
         }
         lastTickRef.current = Date.now();
         setRunning(nextRun);
+        if (clockRoomIdRef.current) {
+          const ts = Date.now();
+          lastLocalPushAtMsRef.current = ts;
+          void updateClockRoom(clockRoomIdRef.current, {
+            gameClockMs: clk.g,
+            shotClockMs: nextShot,
+            running: nextRun,
+            quarter: q,
+            defaultLenMs: defaultLen,
+            updatedAtMs: ts,
+          }).catch(() => {});
+        }
         return;
       }
 
@@ -356,6 +447,18 @@ function RecorderWorkspace({
           ...prevG,
           cl: { ...(prevG.cl || {}), [q]: { g: defaultLen, s: SHOT_CLOCK_24_MS } },
         }));
+        if (clockRoomIdRef.current) {
+          const ts = Date.now();
+          lastLocalPushAtMsRef.current = ts;
+          void updateClockRoom(clockRoomIdRef.current, {
+            gameClockMs: defaultLen,
+            shotClockMs: SHOT_CLOCK_24_MS,
+            running: false,
+            quarter: q,
+            defaultLenMs: defaultLen,
+            updatedAtMs: ts,
+          }).catch(() => {});
+        }
         return;
       }
 
@@ -365,11 +468,34 @@ function RecorderWorkspace({
           ...prevG,
           cl: { ...(prevG.cl || {}), [q]: { ...getQuarterClock(prevG, q), s: ms } },
         }));
+        if (clockRoomIdRef.current) {
+          const ts = Date.now();
+          lastLocalPushAtMsRef.current = ts;
+          void updateClockRoom(clockRoomIdRef.current, {
+            gameClockMs: clk.g,
+            shotClockMs: ms,
+            running: runningRef.current,
+            quarter: q,
+            updatedAtMs: ts,
+          }).catch(() => {});
+        }
         return;
       }
 
       if (action === 'bz') {
         playBuzzer();
+        buzzerSeqRef.current += 1;
+        if (clockRoomIdRef.current) {
+          const ts = Date.now();
+          lastLocalPushAtMsRef.current = ts;
+          void updateClockRoom(clockRoomIdRef.current, {
+            gameClockMs: clk.g,
+            shotClockMs: clk.s,
+            running: runningRef.current,
+            buzzerSeq: buzzerSeqRef.current,
+            updatedAtMs: ts,
+          }).catch(() => {});
+        }
         return;
       }
 
@@ -395,6 +521,18 @@ function RecorderWorkspace({
           },
         },
       }));
+
+      if (clockRoomIdRef.current) {
+        const ts = Date.now();
+        lastLocalPushAtMsRef.current = ts;
+        void updateClockRoom(clockRoomIdRef.current, {
+          gameClockMs: target === 'g' ? nextVal : clk.g,
+          shotClockMs: target === 's' ? nextVal : clk.s,
+          running: runningRef.current,
+          defaultLenMs: isFullReset && nextVal > 0 ? nextVal : defaultLen,
+          updatedAtMs: ts,
+        }).catch(() => {});
+      }
     },
     [updateCurrentGame]
   );
@@ -403,22 +541,30 @@ function RecorderWorkspace({
     (stat: StatKey) => {
       const targetKey = selectedKeyRef.current;
       if (!targetKey) {
-        flashStatus('선수를 먼저 선택하세요');
         showToast('⚠ 선수를 먼저 선택하세요');
         return;
       }
       const q = quarterRef.current;
-      setStatusMsg(null);
       const shouldAutoResetShot =
         config.hasClock && storeRef.current.autoShot !== false && (stat === '2m' || stat === '3m');
 
       updateCurrentGame((g) => {
         const qList = g.q[targetKey] ? [...g.q[targetKey]] : [];
         if (!qList.includes(q)) qList.push(q);
+        const { teamIndex: actorTeam } = parsePlayerKey(targetKey);
+        const pair = getActivePair(g, q);
+        const opponentTeam = pair[0] === actorTeam ? pair[1] : pair[0];
+        let nextPoss = g.poss;
+        if (stat === '2m' || stat === '3m' || stat === 'to') {
+          nextPoss = opponentTeam;
+        } else if (stat === 'st' || stat === 'dr' || stat === 'or') {
+          nextPoss = actorTeam;
+        }
         const nextGame: Game = {
           ...g,
           log: [...g.log, { p: targetKey, k: stat, q }],
           q: { ...g.q, [targetKey]: qList },
+          poss: nextPoss,
         };
         if (shouldAutoResetShot) {
           nextGame.cl = {
@@ -437,7 +583,17 @@ function RecorderWorkspace({
         );
       }
     },
-    [config.actions, config.hasClock, flashStatus, showToast, updateCurrentGame]
+    [config.actions, config.hasClock, showToast, updateCurrentGame]
+  );
+
+  const handleTogglePossession = useCallback(
+    (teamIndex: number) => {
+      updateCurrentGame((g) => ({
+        ...g,
+        poss: g.poss === teamIndex ? null : teamIndex,
+      }));
+    },
+    [updateCurrentGame]
   );
 
   const handleUndo = useCallback(() => {
@@ -447,11 +603,21 @@ function RecorderWorkspace({
     }));
   }, [updateCurrentGame]);
 
+  const handleDeleteLog = useCallback(
+    (idx: number) => {
+      updateCurrentGame((g) => ({
+        ...g,
+        log: g.log.filter((_, i) => i !== idx),
+      }));
+    },
+    [updateCurrentGame]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.matches('input, select, textarea') || e.ctrlKey || e.metaKey) return;
-      if (statsOpen || previewImg || detailTarget || timeoutState) return;
+      if (statsOpen || previewImg || detailTarget || timeoutState || breakState) return;
 
       const action = config.actions.find((a) => a.code === e.code);
       if (action) {
@@ -481,6 +647,7 @@ function RecorderWorkspace({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
+    breakState,
     config.actions,
     config.hasClock,
     detailTarget,
@@ -494,6 +661,7 @@ function RecorderWorkspace({
 
   const activePair = getActivePair(game, quarter);
   const swapped = (game.mode !== '3q' && quarter >= 3) !== Boolean(game.flip);
+  const hasRecordedData = game.log.length > 0 || Boolean(game.done);
   const quickStats = useMemo(() => getQuickStatsMap(game), [game]);
   const mvp = useMemo(() => getGameMVP(game, mode), [game, mode]);
   const activePlayerDetail = useMemo(
@@ -503,6 +671,141 @@ function RecorderWorkspace({
         : null,
     [detailTarget, game, mode]
   );
+
+  const liveTeamAName = getTeamName(game, activePair[0]);
+  const liveTeamBName = getTeamName(game, activePair[1]);
+  const liveTeamAScore = computeTeamTotal(game, activePair[0]);
+  const liveTeamBScore = computeTeamTotal(game, activePair[1]);
+  const liveTeamAFouls = computeTeamFouls(game, activePair[0], quarter);
+  const liveTeamBFouls = computeTeamFouls(game, activePair[1], quarter);
+  const displayKey = `${quarter}|${liveTeamAName}|${liveTeamBName}|${liveTeamAScore}|${liveTeamBScore}|${liveTeamAFouls}|${liveTeamBFouls}|${swapped}`;
+
+  // Subscribe to remote clock controls when host shares a room
+  useEffect(() => {
+    if (!config.hasClock || !clockRoomId) return;
+    const unsub = subscribeClockRoom(
+      clockRoomId,
+      (remote) => {
+        if (!remote) return;
+        if (remote.updatedAtMs <= lastLocalPushAtMsRef.current) return;
+        lastLocalPushAtMsRef.current = remote.updatedAtMs;
+
+        if (remote.buzzerSeq > buzzerSeqRef.current) {
+          buzzerSeqRef.current = remote.buzzerSeq;
+          playBuzzer();
+        }
+
+        const live = computeLiveClocks(remote, Date.now());
+        lastTickRef.current = Date.now();
+        setRunning(remote.running);
+        updateCurrentGame((prevG) => ({
+          ...prevG,
+          cl: {
+            ...(prevG.cl || {}),
+            [quarterRef.current]: { g: live.g, s: live.s },
+          },
+        }));
+      },
+      () => {
+        showToast('⚠ 실시간 시계 동기화 연결이 끊겼습니다');
+      }
+    );
+    return () => unsub();
+  }, [clockRoomId, config.hasClock, showToast, updateCurrentGame]);
+
+  // Push display updates (score/foul/quarter/name/swap) to shared clock room without tick writes
+  useEffect(() => {
+    if (!config.hasClock || !clockRoomId) {
+      lastDisplayKeyRef.current = '';
+      return;
+    }
+    if (lastDisplayKeyRef.current === displayKey) return;
+    lastDisplayKeyRef.current = displayKey;
+
+    const g = storeRef.current.games[storeRef.current.i];
+    const clk = getQuarterClock(g, quarter);
+    const defaultLen = quarter > 4 ? OT_LEN_MS : (g.len ?? DEFAULT_GAME_LEN_MS);
+    const ts = Date.now();
+    lastLocalPushAtMsRef.current = ts;
+    void updateClockRoom(clockRoomId, {
+      quarter,
+      defaultLenMs: defaultLen,
+      teamAName: liveTeamAName,
+      teamBName: liveTeamBName,
+      teamAScore: liveTeamAScore,
+      teamBScore: liveTeamBScore,
+      teamAFouls: liveTeamAFouls,
+      teamBFouls: liveTeamBFouls,
+      swapped,
+      gameClockMs: clk.g,
+      shotClockMs: clk.s,
+      running: runningRef.current,
+      updatedAtMs: ts,
+    }).catch(() => {});
+  }, [
+    clockRoomId,
+    config.hasClock,
+    displayKey,
+    liveTeamAFouls,
+    liveTeamAName,
+    liveTeamAScore,
+    liveTeamBFouls,
+    liveTeamBName,
+    liveTeamBScore,
+    quarter,
+    swapped,
+  ]);
+
+  const handleStartClockShare = async () => {
+    if (clockSyncBusy) return;
+    setClockSyncBusy(true);
+    try {
+      const roomId = generateRoomId();
+      const g = storeRef.current.games[storeRef.current.i];
+      const clk = getQuarterClock(g, quarter);
+      const defaultLen = quarter > 4 ? OT_LEN_MS : (g.len ?? DEFAULT_GAME_LEN_MS);
+      const ts = Date.now();
+      lastLocalPushAtMsRef.current = ts;
+      buzzerSeqRef.current = 0;
+
+      await createClockRoom({
+        roomId,
+        gameClockMs: clk.g,
+        shotClockMs: clk.s,
+        running: runningRef.current,
+        quarter,
+        defaultLenMs: defaultLen,
+        teamAName: liveTeamAName,
+        teamBName: liveTeamBName,
+        teamAScore: liveTeamAScore,
+        teamBScore: liveTeamBScore,
+        teamAFouls: liveTeamAFouls,
+        teamBFouls: liveTeamBFouls,
+        swapped,
+        buzzerSeq: 0,
+        updatedAtMs: ts,
+      });
+      lastDisplayKeyRef.current = displayKey;
+      setClockRoomId(roomId);
+      await copyTextToClipboard(buildClockShareUrl(roomId));
+      showToast(`실시간 시계 공유 시작 (${roomId}) · 링크 복사됨`);
+    } catch {
+      showToast('⚠ 실시간 시계 방을 만들지 못했습니다');
+    } finally {
+      setClockSyncBusy(false);
+    }
+  };
+
+  const handleCopyClockShareLink = async () => {
+    if (!clockRoomId) return;
+    await copyTextToClipboard(buildClockShareUrl(clockRoomId));
+    showToast(`링크 복사 완료 (${clockRoomId})`);
+  };
+
+  const handleStopClockShare = () => {
+    setClockRoomId(null);
+    showToast('실시간 시계 연결을 종료했습니다');
+  };
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -599,6 +902,26 @@ function RecorderWorkspace({
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showToast('작성 완료! 결과를 복사해 공유하세요');
   };
+
+  const handleStartBreak = useCallback((type: 'quarter' | 'halftime') => {
+    ensureAudioContext();
+    setRunning(false);
+    const q = quarterRef.current;
+    if (type === 'halftime') {
+      setBreakState({
+        label: '하프타임 휴식',
+        durationSec: HALFTIME_BREAK_MS / 1000,
+        nextQuarter: q < 3 ? 3 : null,
+      });
+    } else {
+      const nextQ = q < 4 ? q + 1 : null;
+      setBreakState({
+        label: nextQ ? `${q}→${nextQ}쿼터 휴식` : '쿼터 휴식',
+        durationSec: QUARTER_BREAK_MS / 1000,
+        nextQuarter: nextQ,
+      });
+    }
+  }, []);
 
   const handleStartTimeout = (teamIndex: number, seconds: 60 | 30) => {
     ensureAudioContext();
@@ -1002,13 +1325,18 @@ function RecorderWorkspace({
 
   const recentLogs = showAllLogs ? filteredIndexedLogs : filteredIndexedLogs.slice(0, 3);
   const logQuarters = getQuarterList(game.ot || 0);
+  const teamStatHeaders = config.hasFullStats ? TEAM_FULL_HEADERS : TEAM_LITE_HEADERS;
   const summaryScoreLine = buildSummaryText(game, gameNo, mode).split('\n')[1];
 
   return (
     <div
       className={`max-w-6xl mx-auto px-2 sm:px-4 ${
-        gameMode ? 'py-1.5 pb-24 lg:pb-4' : 'py-3 pb-6'
-      } flex flex-col gap-2.5 sm:gap-3`}
+        gameMode
+          ? config.hasFullStats
+            ? 'py-1.5 [@media(max-height:520px)]:py-1 pb-32 lg:pb-24 [@media(max-height:520px)]:pb-20'
+            : 'py-1.5 [@media(max-height:520px)]:py-1 pb-24 [@media(max-height:520px)]:pb-16'
+          : 'py-3 pb-6'
+      } flex flex-col gap-2 sm:gap-2.5 [@media(max-height:520px)]:gap-1.5`}
     >
       {/* Top Toolbar */}
       {!gameMode && (
@@ -1212,12 +1540,31 @@ function RecorderWorkspace({
         </section>
       )}
 
-      {/* Members Drawer */}
+      {/* Pre-game Date/Time & Place Card (Collapses into 1-line summary once entered) */}
+      {!gameMode && (
+        <GameInfoCard
+          gameKey={`${store.i}-${game.id || ''}`}
+          date={game.date}
+          place={game.place || ''}
+          hasRecordedData={hasRecordedData}
+          onPlaceChange={(place) => updateCurrentGame((g) => ({ ...g, place }))}
+          onDateChange={(date) => {
+            if (!isThreeTeamMode(game) && countGamesOnDay(store.games, date, game) >= 2) {
+              flashStatus('하루 경기는 2경기까지 만들 수 있습니다');
+              return;
+            }
+            updateCurrentGame((g) => ({ ...g, date }));
+          }}
+        />
+      )}
+
+      {/* Members Drawer (includes inline rotation number, swap, exclude/restore, and quarter refill) */}
       {!gameMode && (
         <MembersDrawer
           mode={mode}
           store={store}
           game={game}
+          quarter={quarter}
           defaultOpen={store.members.length === 0}
           otherModeMemberCount={otherModeCount}
           onAddMembers={handleAddMembers}
@@ -1225,18 +1572,54 @@ function RecorderWorkspace({
           onRenameMember={handleRenameMember}
           onTogglePosition={handleToggleMemberPosition}
           onAssignTeam={handleAssignTeam}
+          onSwapRotation={handleSwapRotation}
+          onToggleExclude={handleToggleExclude}
+          onRefillQuarter={handleRefillQuarter}
           onDeleteMember={handleDeleteMember}
         />
       )}
 
       {/* Start / Return / Finish Controls */}
-      <div className={`flex items-center gap-2 ${gameMode ? 'justify-end' : 'justify-stretch'}`}>
+      <div className={`flex flex-wrap items-center gap-1.5 sm:gap-2 ${gameMode ? 'justify-end' : 'justify-stretch'}`}>
+        {gameMode && (
+          <div className="flex items-center gap-1.5 mr-auto">
+            <button
+              type="button"
+              onClick={() => setRecordFullscreenOpen(true)}
+              className="min-h-[38px] [@media(max-height:520px)]:min-h-[32px] px-3 rounded-full bg-accent/15 hover:bg-accent/25 border border-accent/60 text-xs sm:text-sm font-bold text-accent flex items-center gap-1 cursor-pointer"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              기록 화면
+            </button>
+            {config.hasClock && (
+              <button
+                type="button"
+                onClick={() => setClockFullscreenOpen(true)}
+                className="min-h-[38px] [@media(max-height:520px)]:min-h-[32px] px-3 rounded-full bg-surface hover:bg-surface-elevated border border-line text-xs sm:text-sm font-semibold text-accent flex items-center gap-1 cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                시계 화면
+              </button>
+            )}
+            {config.hasClock && clockRoomId && (
+              <button
+                type="button"
+                onClick={() => void handleCopyClockShareLink()}
+                title="실시간 시계 공유 링크 복사"
+                className="min-h-[38px] [@media(max-height:520px)]:min-h-[32px] px-2.5 rounded-full bg-[#16a34a]/15 border border-[#16a34a]/60 text-[#16a34a] text-xs font-bold font-mono flex items-center gap-1 cursor-pointer"
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                {clockRoomId}
+              </button>
+            )}
+          </div>
+        )}
         <button
           type="button"
           onClick={handleToggleGameMode}
           className={
             gameMode
-              ? 'min-h-[38px] px-3.5 rounded-full bg-surface hover:bg-surface-elevated border border-line text-xs sm:text-sm font-medium text-ink cursor-pointer'
+              ? 'min-h-[38px] [@media(max-height:520px)]:min-h-[32px] px-3.5 rounded-full bg-surface hover:bg-surface-elevated border border-line text-xs sm:text-sm font-medium text-ink cursor-pointer'
               : 'w-full min-h-[52px] rounded-2xl bg-accent hover:opacity-90 text-accent-ink text-base sm:text-lg font-extrabold shadow-[0_0_24px_rgba(14,165,255,0.22)] cursor-pointer transition-opacity'
           }
         >
@@ -1247,7 +1630,7 @@ function RecorderWorkspace({
           <button
             type="button"
             onClick={handleFinishGame}
-            className="min-h-[38px] px-4 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs sm:text-sm font-bold flex items-center gap-1 cursor-pointer"
+            className="min-h-[38px] [@media(max-height:520px)]:min-h-[32px] px-4 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs sm:text-sm font-bold flex items-center gap-1 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             작성 완료
@@ -1286,37 +1669,41 @@ function RecorderWorkspace({
         </div>
       )}
 
-      {/* Arena Scoreboard */}
-      <Scoreboard
-        game={game}
-        quarter={quarter}
-        hasClock={config.hasClock}
-        gameMode={gameMode}
-        running={running}
-        showAdj={showAdj}
-        swapped={swapped}
-        autoShot={autoShot}
-        onSelectQuarter={handleSelectQuarter}
-        onOtAction={handleOtAction}
-        onTeamNameChange={(t, name) =>
-          updateCurrentGame((g) => {
-            const tn = [...(g.tn || ['', '', ''])];
-            tn[t] = name;
-            return { ...g, tn };
-          })
-        }
-        onFlipCourt={() => updateCurrentGame((g) => ({ ...g, flip: !g.flip }))}
-        onClockAction={handleClockAction}
-        onToggleAdj={() => setShowAdj((v) => !v)}
-        onToggleAutoShot={() =>
-          setStore((prev) => ({ ...prev, autoShot: !(prev.autoShot !== false) }))
-        }
-        onStartTimeout={handleStartTimeout}
-        onAdjustTimeout={handleAdjustTimeout}
-      />
+      {/* Arena Scoreboard (Shown only after game start) */}
+      {gameMode && (
+        <Scoreboard
+          game={game}
+          quarter={quarter}
+          hasClock={config.hasClock}
+          gameMode={gameMode}
+          running={running}
+          showAdj={showAdj}
+          swapped={swapped}
+          autoShot={autoShot}
+          onSelectQuarter={handleSelectQuarter}
+          onOtAction={handleOtAction}
+          onTeamNameChange={(t, name) =>
+            updateCurrentGame((g) => {
+              const tn = [...(g.tn || ['', '', ''])];
+              tn[t] = name;
+              return { ...g, tn };
+            })
+          }
+          onFlipCourt={() => updateCurrentGame((g) => ({ ...g, flip: !g.flip }))}
+          onClockAction={handleClockAction}
+          onToggleAdj={() => setShowAdj((v) => !v)}
+          onToggleAutoShot={() =>
+            setStore((prev) => ({ ...prev, autoShot: !(prev.autoShot !== false) }))
+          }
+          onStartTimeout={handleStartTimeout}
+          onAdjustTimeout={handleAdjustTimeout}
+          onTogglePossession={handleTogglePossession}
+          onStartBreak={handleStartBreak}
+        />
+      )}
 
       {/* Full Mode Quarter Selector */}
-      {!config.hasClock && (
+      {gameMode && !config.hasClock && (
         <QuarterSelector
           game={game}
           quarter={quarter}
@@ -1325,78 +1712,57 @@ function RecorderWorkspace({
         />
       )}
 
-      {/* Rotation Drawer */}
-      {!gameMode && (
-        <RotationDrawer
-          store={store}
-          game={game}
-          quarter={quarter}
-          onSwapRotation={handleSwapRotation}
-          onToggleExclude={handleToggleExclude}
-          onRefillQuarter={handleRefillQuarter}
-        />
+      {/* Court Recording Grid (Shown only after game start) */}
+      {gameMode && (
+        <section
+          aria-label="코트 기록 영역"
+          className="grid grid-cols-2 gap-2 sm:gap-2.5 items-start"
+        >
+          <div className={swapped ? 'order-2' : 'order-1'}>
+            <TeamRosterPanel
+              store={store}
+              game={game}
+              teamIndex={activePair[0]}
+              quarter={quarter}
+              selectedKey={selectedKey}
+              quickStats={quickStats}
+              gameMode={gameMode}
+              compact={config.hasClock}
+              hasPossession={game.poss === activePair[0]}
+              onTogglePossession={handleTogglePossession}
+              onSelectPlayer={setSelectedKey}
+              onToggleInQuarter={handleToggleInQuarter}
+              onToggleTeamColor={handleToggleTeamColor}
+              onAddPlayer={handleAddTeamPlayer}
+              onRemoveSelectedPlayer={handleRemoveSelectedPlayer}
+            />
+          </div>
+
+          <div className={swapped ? 'order-1' : 'order-2'}>
+            <TeamRosterPanel
+              store={store}
+              game={game}
+              teamIndex={activePair[1]}
+              quarter={quarter}
+              selectedKey={selectedKey}
+              quickStats={quickStats}
+              gameMode={gameMode}
+              compact={config.hasClock}
+              hasPossession={game.poss === activePair[1]}
+              onTogglePossession={handleTogglePossession}
+              showRemoveButton
+              onSelectPlayer={setSelectedKey}
+              onToggleInQuarter={handleToggleInQuarter}
+              onToggleTeamColor={handleToggleTeamColor}
+              onAddPlayer={handleAddTeamPlayer}
+              onRemoveSelectedPlayer={handleRemoveSelectedPlayer}
+            />
+          </div>
+        </section>
       )}
 
-      {/* Court Recording Grid */}
-      <section
-        aria-label="코트 기록 영역"
-        className={`grid grid-cols-2 gap-2 sm:gap-2.5 items-start ${
-          config.hasClock
-            ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)]'
-            : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)_minmax(0,1fr)] sm:gap-3'
-        }`}
-      >
-        <div className={swapped ? 'order-2 lg:order-3' : 'order-1'}>
-          <TeamRosterPanel
-            store={store}
-            game={game}
-            teamIndex={activePair[0]}
-            quarter={quarter}
-            selectedKey={selectedKey}
-            quickStats={quickStats}
-            gameMode={gameMode}
-            compact={config.hasClock}
-            onSelectPlayer={setSelectedKey}
-            onToggleInQuarter={handleToggleInQuarter}
-            onToggleTeamColor={handleToggleTeamColor}
-            onAddPlayer={handleAddTeamPlayer}
-            onRemoveSelectedPlayer={handleRemoveSelectedPlayer}
-          />
-        </div>
-
-        <div className="col-span-2 lg:col-span-1 order-3 lg:order-2">
-          <ActionPad
-            mode={mode}
-            selectedKey={selectedKey}
-            statusMessage={statusMsg}
-            canUndo={game.log.length > 0}
-            onRecord={handleRecord}
-            onUndo={handleUndo}
-          />
-        </div>
-
-        <div className={swapped ? 'order-1' : 'order-2 lg:order-3'}>
-          <TeamRosterPanel
-            store={store}
-            game={game}
-            teamIndex={activePair[1]}
-            quarter={quarter}
-            selectedKey={selectedKey}
-            quickStats={quickStats}
-            gameMode={gameMode}
-            compact={config.hasClock}
-            showRemoveButton
-            onSelectPlayer={setSelectedKey}
-            onToggleInQuarter={handleToggleInQuarter}
-            onToggleTeamColor={handleToggleTeamColor}
-            onAddPlayer={handleAddTeamPlayer}
-            onRemoveSelectedPlayer={handleRemoveSelectedPlayer}
-          />
-        </div>
-      </section>
-
-      {/* Standalone Quarter Score Breakdown (Lite mode, hidden during focused game mode) */}
-      {config.hasClock && !gameMode && (
+      {/* Standalone Quarter Score Breakdown (Shown once records exist outside focused game mode) */}
+      {config.hasClock && !gameMode && hasRecordedData && (
         <section
           aria-label="쿼터별 점수"
           className="bg-surface border border-line-subtle rounded-2xl p-3 flex flex-col gap-2"
@@ -1406,7 +1772,77 @@ function RecorderWorkspace({
         </section>
       )}
 
-      {/* Recent Log with Quarter Filter */}
+      {/* Team Summary Box Score Table (Shown on pre-game screen once records exist, replacing Recent Log) */}
+      {!gameMode && hasRecordedData && (
+        <section aria-label="팀별 기록" className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between px-1">
+            <h3 className="text-sm sm:text-base font-bold text-ink">팀별 기록</h3>
+            <span className="text-[11px] text-ink-muted">팀 합계</span>
+          </div>
+          <div className="overflow-x-auto stat-scroll border border-line rounded-2xl bg-surface">
+            <table className="w-full border-collapse text-center text-xs whitespace-nowrap tabular-nums">
+              <thead>
+                <tr className="bg-surface-inset text-ink-muted">
+                  {teamStatHeaders.map((h) => (
+                    <th
+                      key={h}
+                      className="border-b border-r border-line last:border-r-0 px-2 py-2 font-semibold"
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {game.teams.map((_, t) => {
+                  const row = computeTeamStatRow(game, t, mode);
+                  const jersey = getTeamJerseyColor(game, t);
+                  return (
+                    <tr key={t} className="hover:bg-surface-elevated">
+                      {row.map((val, colIdx) => {
+                        const formatted =
+                          typeof val === 'number'
+                            ? [3, 6, 9].includes(colIdx)
+                              ? `${Math.round(val * 100)}%`
+                              : Number(val.toFixed(1))
+                            : val;
+                        return (
+                          <td
+                            key={colIdx}
+                            className={`border-b border-r border-line-subtle last:border-r-0 px-2 py-2 ${
+                              colIdx === 0
+                                ? 'font-bold text-ink text-left'
+                                : colIdx === row.length - 1
+                                  ? 'font-extrabold text-accent'
+                                  : 'text-ink-soft'
+                            }`}
+                          >
+                            {colIdx === 0 ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full border border-[#888] shrink-0 ${
+                                    jersey === 'b' ? 'bg-[#111]' : 'bg-white'
+                                  }`}
+                                />
+                                {formatted}
+                              </span>
+                            ) : (
+                              formatted
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Recent Log with Quarter Filter (Shown only during active game mode) */}
+      {gameMode && (
       <section className="bg-surface border border-line-subtle rounded-2xl p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-ink">최근 기록</h3>
@@ -1481,12 +1917,7 @@ function RecorderWorkspace({
                   <button
                     type="button"
                     aria-label="기록 삭제"
-                    onClick={() =>
-                      updateCurrentGame((g) => ({
-                        ...g,
-                        log: g.log.filter((_, i) => i !== idx),
-                      }))
-                    }
+                    onClick={() => handleDeleteLog(idx)}
                     className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-ink-muted hover:text-[#ef4444] hover:bg-[#dc2626]/10 cursor-pointer shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1507,9 +1938,10 @@ function RecorderWorkspace({
           </button>
         )}
       </section>
+      )}
 
-      {/* Box Score Tables (tap player row for detail modal) */}
-      {!gameMode && (
+      {/* Box Score Tables (tap player row for detail modal, shown once records exist) */}
+      {!gameMode && hasRecordedData && (
         <section className="flex flex-col gap-4 pb-4">
           {game.teams.map((ns, t) => (
             <div key={t} className="flex flex-col gap-1.5">
@@ -1585,13 +2017,58 @@ function RecorderWorkspace({
         </section>
       )}
 
-      {/* Mobile Sticky Quick-Action Dock in Focused Game Mode */}
+      {/* Sticky Quick-Action Dock in Focused Game Mode (All Orientations) */}
       {gameMode && (
         <MobileActionDock
+          mode={mode}
           selectedKey={selectedKey}
           canUndo={game.log.length > 0}
           onRecord={handleRecord}
           onUndo={handleUndo}
+        />
+      )}
+
+      {/* Fullscreen Recording Screen */}
+      <RecordFullscreenModal
+        open={recordFullscreenOpen}
+        mode={mode}
+        store={store}
+        game={game}
+        quarter={quarter}
+        hasClock={config.hasClock}
+        running={running}
+        swapped={swapped}
+        selectedKey={selectedKey}
+        quickStats={quickStats}
+        canUndo={game.log.length > 0}
+        lastToast={toastMsg}
+        onSelectPlayer={setSelectedKey}
+        onToggleInQuarter={handleToggleInQuarter}
+        onRecord={handleRecord}
+        onUndo={handleUndo}
+        onClockAction={handleClockAction}
+        onFlipCourt={() => updateCurrentGame((g) => ({ ...g, flip: !g.flip }))}
+        onTogglePossession={handleTogglePossession}
+        onDeleteLog={handleDeleteLog}
+        onClose={() => setRecordFullscreenOpen(false)}
+      />
+
+      {/* Fullscreen Clock Controller */}
+      {config.hasClock && (
+        <ClockFullscreenModal
+          open={clockFullscreenOpen}
+          game={game}
+          quarter={quarter}
+          running={running}
+          swapped={swapped}
+          roomId={clockRoomId}
+          syncBusy={clockSyncBusy}
+          onStartShare={() => void handleStartClockShare()}
+          onCopyShareLink={() => void handleCopyClockShareLink()}
+          onStopShare={handleStopClockShare}
+          onClockAction={handleClockAction}
+          onStartBreak={handleStartBreak}
+          onClose={() => setClockFullscreenOpen(false)}
         />
       )}
 
@@ -1618,6 +2095,15 @@ function RecorderWorkspace({
         initialSeconds={timeoutState?.seconds || 60}
         onClose={() => setTimeoutState(null)}
       />
+      <BreakTimerModal
+        state={breakState}
+        onStartNextQuarter={(nextQ) => {
+          setBreakState(null);
+          handleSelectQuarter(nextQ);
+          showToast(`${getQuarterLabel(nextQ)} 준비 완료`);
+        }}
+        onClose={() => setBreakState(null)}
+      />
       <ImagePreviewModal dataUrl={previewImg} onClose={() => setPreviewImg(null)} />
 
       {/* Toast Notification */}
@@ -1625,7 +2111,7 @@ function RecorderWorkspace({
         <div
           role="status"
           className={`fixed left-1/2 -translate-x-1/2 z-50 bg-accent text-accent-ink px-5 py-3 rounded-2xl text-sm sm:text-base font-extrabold shadow-[0_8px_32px_rgba(14,165,255,0.4)] text-center pointer-events-none max-w-[90vw] ${
-            gameMode ? 'bottom-24 lg:bottom-6' : 'bottom-6'
+            gameMode ? 'bottom-24' : 'bottom-6'
           }`}
         >
           {toastMsg}

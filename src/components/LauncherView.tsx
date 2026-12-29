@@ -1,4 +1,6 @@
-import { ArrowRight, ChevronRight, ClipboardList, Moon, Sun, Timer } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, ChevronRight, ClipboardList, Moon, Sun, Timer, Wifi } from 'lucide-react';
+import { normalizeRoomId } from '../lib/clockSync';
 import { MODE_CONFIGS } from '../lib/constants';
 import { getRecentGameShortcut, getSavedGameCount } from '../lib/storage';
 import type { RecorderMode, ThemeMode } from '../types';
@@ -8,12 +10,30 @@ interface LauncherViewProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSelectMode: (mode: RecorderMode, gameIndex?: number) => void;
+  onJoinClockRoom: (roomId: string) => void;
 }
 
-export function LauncherView({ theme, onToggleTheme, onSelectMode }: LauncherViewProps) {
+export function LauncherView({
+  theme,
+  onToggleTheme,
+  onSelectMode,
+  onJoinClockRoom,
+}: LauncherViewProps) {
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState<string | null>(null);
   const fullCount = getSavedGameCount('record');
   const liteCount = getSavedGameCount('lite');
   const recent = getRecentGameShortcut();
+
+  const handleJoin = () => {
+    const normalized = normalizeRoomId(codeInput);
+    if (!normalized) {
+      setCodeError('6자리 영문·숫자 코드를 입력하세요');
+      return;
+    }
+    setCodeError(null);
+    onJoinClockRoom(normalized);
+  };
 
   const cards: {
     mode: RecorderMode;
@@ -137,7 +157,39 @@ export function LauncherView({ theme, onToggleTheme, onSelectMode }: LauncherVie
         })}
       </div>
 
-      <div className="mt-8 flex flex-col items-center gap-3">
+      <section className="mt-5 bg-surface border border-line rounded-2xl p-4 flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-sm font-bold text-ink">
+          <Wifi className="w-4 h-4 text-[#16a34a]" />
+          실시간 시계 접속 (다른 기기용)
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={codeInput}
+            maxLength={6}
+            onChange={(e) => {
+              setCodeInput(e.target.value.toUpperCase());
+              setCodeError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleJoin();
+            }}
+            placeholder="6자리 코드 입력 (예: AB12CD)"
+            aria-label="시계 방 코드"
+            className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-surface-inset border border-line focus:border-accent text-sm font-mono font-bold tracking-widest text-ink outline-none uppercase"
+          />
+          <button
+            type="button"
+            onClick={handleJoin}
+            className="min-h-[44px] px-4 rounded-xl bg-[#16a34a] hover:bg-[#15803d] text-white text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            시계 열기
+          </button>
+        </div>
+        {codeError && <p className="text-xs text-[#ef4444]">{codeError}</p>}
+      </section>
+
+      <div className="mt-6 flex flex-col items-center gap-3">
         <PWAInstallButton />
         <p className="text-xs text-ink-muted text-center">
           기존 스코어보드·간소화 백업 JSON 파일을 각 모드에서 그대로 불러올 수 있습니다.
