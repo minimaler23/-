@@ -225,7 +225,8 @@ export function computeTeamStatRow(
   }
 
   const pct = (m: number, x: number): number | '' => (m + x ? m / (m + x) : '');
-  const pts = c['2m'] * 2 + c['3m'] * 3 + c.fm;
+  const pts = Math.max(0, c['2m'] * 2 + c['3m'] * 3 + c.fm + getTeamScoreAdj(game, teamIndex));
+  const pf = Math.max(0, c.pf + getTeamFoulAdjTotal(game, teamIndex));
   const teamLabel = getTeamName(game, teamIndex);
 
   if (!config.hasFullStats) {
@@ -240,13 +241,14 @@ export function computeTeamStatRow(
       c.fm,
       c.fm + c.fx,
       pct(c.fm, c.fx),
-      c.pf,
+      pf,
       pts,
     ];
   }
 
+  const playerPts = c['2m'] * 2 + c['3m'] * 3 + c.fm;
   const eff =
-    pts +
+    playerPts +
     c.or * 1.3 +
     c.dr +
     (c.as + c.st + c.bk) * 1.3 -
@@ -270,10 +272,79 @@ export function computeTeamStatRow(
     c.st,
     c.bk,
     c.to,
-    c.pf,
+    pf,
     hasLog ? eff : '',
     pts,
   ];
+}
+
+export function getTeamScoreAdj(game: Game, teamIndex: number): number {
+  const prefix = `${teamIndex}:`;
+  let sum = 0;
+  for (const [k, v] of Object.entries(game.tadj || {})) {
+    if (k.startsWith(prefix)) sum += v?.pts || 0;
+  }
+  return sum;
+}
+
+export function getQuarterScoreAdj(game: Game, teamIndex: number, quarter: number): number {
+  return game.tadj?.[`${teamIndex}:${quarter}`]?.pts || 0;
+}
+
+export function getTeamFoulAdj(game: Game, teamIndex: number, quarter: number): number {
+  const prefix = `${teamIndex}:`;
+  let sum = 0;
+  for (const [k, v] of Object.entries(game.tadj || {})) {
+    if (!k.startsWith(prefix)) continue;
+    const q = Number(k.slice(prefix.length));
+    if (quarter >= 4 ? q >= 4 : q === quarter) sum += v?.pf || 0;
+  }
+  return sum;
+}
+
+export function getTeamFoulAdjTotal(game: Game, teamIndex: number): number {
+  const prefix = `${teamIndex}:`;
+  let sum = 0;
+  for (const [k, v] of Object.entries(game.tadj || {})) {
+    if (k.startsWith(prefix)) sum += v?.pf || 0;
+  }
+  return sum;
+}
+
+export function applyTeamAdjustment(
+  game: Game,
+  teamIndex: number,
+  quarter: number,
+  field: 'pts' | 'pf',
+  delta: number
+): Game {
+  if (delta === 0) return game;
+  const currentTotal =
+    field === 'pts'
+      ? computeTeamTotal(game, teamIndex)
+      : computeTeamFouls(game, teamIndex, quarter);
+  const clampedDelta = delta < 0 ? Math.max(delta, -currentTotal) : delta;
+  if (clampedDelta === 0) return game;
+
+  const key = `${teamIndex}:${quarter}`;
+  const prevMap = game.tadj || {};
+  const prevEntry = prevMap[key] || {};
+  const nextVal = (prevEntry[field] || 0) + clampedDelta;
+  const nextEntry = { ...prevEntry, [field]: nextVal };
+  if (!nextEntry.pts) delete nextEntry.pts;
+  if (!nextEntry.pf) delete nextEntry.pf;
+
+  const nextMap = { ...prevMap };
+  if (nextEntry.pts || nextEntry.pf) {
+    nextMap[key] = nextEntry;
+  } else {
+    delete nextMap[key];
+  }
+  return { ...game, tadj: Object.keys(nextMap).length > 0 ? nextMap : undefined };
+}
+
+export function hasTeamAdjustments(game: Game): boolean {
+  return Boolean(game.tadj && Object.keys(game.tadj).length > 0);
 }
 
 export function computeTeamTotal(game: Game, teamIndex: number): number {
@@ -284,7 +355,7 @@ export function computeTeamTotal(game: Game, teamIndex: number): number {
     else if (e.k === '3m') sum += 3;
     else if (e.k === 'fm') sum += 1;
   }
-  return sum;
+  return Math.max(0, sum + getTeamScoreAdj(game, teamIndex));
 }
 
 export function computeQuarterPoints(game: Game, teamIndex: number, quarter: number): number {
@@ -296,14 +367,15 @@ export function computeQuarterPoints(game: Game, teamIndex: number, quarter: num
     else if (e.k === '3m') sum += 3;
     else if (e.k === 'fm') sum += 1;
   }
-  return sum;
+  return Math.max(0, sum + getQuarterScoreAdj(game, teamIndex, quarter));
 }
 
 export function computeTeamFouls(game: Game, teamIndex: number, quarter: number): number {
   const prefix = `${teamIndex}:`;
-  return game.log.filter(
+  const count = game.log.filter(
     (e) => e.k === 'pf' && (quarter >= 4 ? e.q >= 4 : e.q === quarter) && e.p.startsWith(prefix)
   ).length;
+  return Math.max(0, count + getTeamFoulAdj(game, teamIndex, quarter));
 }
 
 export function getActivePlayers(game: Game, teamIndex: number): string[] {

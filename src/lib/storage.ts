@@ -62,6 +62,7 @@ export function normalizeStore(raw: unknown): AppStore {
     members,
     pos,
     autoShot: typeof parsed.autoShot === 'boolean' ? parsed.autoShot : true,
+    showTimeout: typeof parsed.showTimeout === 'boolean' ? parsed.showTimeout : false,
     lastBackup: parsed.lastBackup,
     hintOff: parsed.hintOff,
   };

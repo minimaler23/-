@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Coffee,
-  Pause,
-  Play,
   RotateCcw,
   Settings2,
   Timer,
@@ -35,6 +33,7 @@ interface ScoreboardProps {
   showAdj: boolean;
   swapped: boolean;
   autoShot: boolean;
+  showTimeout?: boolean;
   onSelectQuarter: (q: number) => void;
   onOtAction: (action: 'add' | 'del') => void;
   onTeamNameChange: (teamIndex: number, name: string) => void;
@@ -198,6 +197,7 @@ export function Scoreboard({
   showAdj,
   swapped,
   autoShot,
+  showTimeout = false,
   onSelectQuarter,
   onOtAction,
   onTeamNameChange,
@@ -319,7 +319,13 @@ export function Scoreboard({
           />
         </div>
 
-        <div className={`${scoreLedCls} flex items-center justify-center w-full py-1 ${isFlashing ? 'score-flash' : ''}`}>
+        <div
+          onClick={() => onTogglePossession?.(teamIdx)}
+          title="탭하여 공격권 전환"
+          className={`${scoreLedCls} flex items-center justify-center w-full py-1 ${
+            onTogglePossession ? 'cursor-pointer' : ''
+          } ${isFlashing ? 'score-flash' : ''}`}
+        >
           <SevenSeg
             value={String(total).padStart(2, '0')}
             label={`${getTeamName(game, teamIdx)} 점수 ${total}`}
@@ -349,43 +355,26 @@ export function Scoreboard({
               </b>
             </div>
 
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onStartTimeout(teamIdx, 60)}
-                title={`${getTeamName(game, teamIdx)} 작전타임 60초 시작`}
-                className="min-h-[30px] px-1.5 rounded-lg bg-[#141d30] hover:bg-[#1e2d48] border border-[#2f4260] text-[#ffe51f] text-xs font-bold tabular-nums flex items-center gap-0.5 cursor-pointer"
-              >
-                <Timer className="w-3 h-3" />
-                {timeouts}
-              </button>
-              <button
-                type="button"
-                onClick={() => onAdjustTimeout(teamIdx, 1)}
-                aria-label={`${getTeamName(game, teamIdx)} 작전타임 추가`}
-                className="min-h-[30px] min-w-[22px] rounded-lg bg-[#0b111d] hover:bg-[#141d30] border border-[#24334a] text-[#8fa0b8] hover:text-white text-xs font-bold cursor-pointer"
-              >
-                +
-              </button>
-            </div>
-            {onTogglePossession && (
-              <button
-                type="button"
-                onClick={() => onTogglePossession(teamIdx)}
-                title="공격권 전환"
-                className={`min-h-[26px] px-2 rounded-full text-[11px] font-extrabold border flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
-                  hasPossession
-                    ? 'bg-[#f97316] border-[#fb923c] text-white shadow-[0_0_10px_rgba(249,115,22,0.45)]'
-                    : 'bg-[#0b111d] border-[#26354d] text-[#8fa0b8] hover:text-white'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    hasPossession ? 'bg-white' : 'bg-[#64748b]'
-                  }`}
-                />
-                공격
-              </button>
+            {showTimeout && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onStartTimeout(teamIdx, 60)}
+                  title={`${getTeamName(game, teamIdx)} 작전타임 60초 시작`}
+                  className="min-h-[30px] px-1.5 rounded-lg bg-[#141d30] hover:bg-[#1e2d48] border border-[#2f4260] text-[#ffe51f] text-xs font-bold tabular-nums flex items-center gap-0.5 cursor-pointer"
+                >
+                  <Timer className="w-3 h-3" />
+                  {timeouts}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAdjustTimeout(teamIdx, 1)}
+                  aria-label={`${getTeamName(game, teamIdx)} 작전타임 추가`}
+                  className="min-h-[30px] min-w-[22px] rounded-lg bg-[#0b111d] hover:bg-[#141d30] border border-[#24334a] text-[#8fa0b8] hover:text-white text-xs font-bold cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
             )}
           </div>
 
@@ -440,48 +429,69 @@ export function Scoreboard({
                 onOtAction={onOtAction}
               />
 
-              <div className="flex items-center justify-center gap-6 sm:gap-9 my-2 [@media(max-height:520px)]:my-0.5 w-full">
-                <div className="led-red min-w-0">
-                  <SevenSeg
-                    value={gameClockStr}
-                    label={`경기 시간 ${gameClockStr}`}
-                    className={
-                      gameMode
-                        ? 'h-[86px] sm:h-[104px] md:h-[122px] lg:h-[138px] [@media(max-height:520px)]:h-[52px]'
-                        : 'h-[90px] sm:h-[108px] md:h-[126px] lg:h-[144px]'
-                    }
-                  />
-                </div>
-                <div className="led-amber shrink-0">
-                  <SevenSeg
-                    value={shotClockStr}
-                    label={`샷클락 ${shotClockStr}초`}
-                    className={
-                      gameMode
-                        ? 'h-[58px] sm:h-[70px] md:h-[84px] lg:h-[94px] [@media(max-height:520px)]:h-[38px]'
-                        : 'h-[62px] sm:h-[74px] md:h-[88px] lg:h-[100px]'
-                    }
-                  />
-                </div>
+              <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-2 sm:gap-3 my-1.5 [@media(max-height:520px)]:my-0.5 w-full items-stretch">
+                <button
+                  type="button"
+                  onClick={() => onClockAction('run')}
+                  aria-label={running ? '경기 시간 정지' : '경기 시간 시작'}
+                  title="탭하여 시작/정지"
+                  className={`flex items-center justify-center py-2 px-2 sm:px-3 rounded-2xl border min-w-0 cursor-pointer transition-all active:scale-[0.98] ${
+                    running
+                      ? 'bg-[#ef4444]/[0.07] border-[#ef4444]/45 shadow-[0_0_16px_rgba(239,68,68,0.18)]'
+                      : 'bg-white/[0.03] border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <div className="led-red min-w-0">
+                    <SevenSeg
+                      value={gameClockStr}
+                      label={`경기 시간 ${gameClockStr}`}
+                      className={
+                        gameMode
+                          ? 'h-[76px] sm:h-[96px] md:h-[112px] lg:h-[126px] [@media(max-height:520px)]:h-[48px]'
+                          : 'h-[80px] sm:h-[100px] md:h-[116px] lg:h-[132px]'
+                      }
+                    />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onClockAction('run')}
+                  aria-label={running ? '24초 시계 정지' : '24초 시계 시작'}
+                  title="탭하여 시작/정지"
+                  className={`flex items-center justify-center py-2 px-2 sm:px-3 rounded-2xl border min-w-0 cursor-pointer transition-all active:scale-[0.98] ${
+                    running
+                      ? 'bg-[#f59e0b]/[0.08] border-[#f59e0b]/50 shadow-[0_0_16px_rgba(245,158,11,0.18)]'
+                      : 'bg-white/[0.03] border-[#f59e0b]/20 hover:border-[#f59e0b]/40'
+                  }`}
+                >
+                  <div className="led-amber shrink-0">
+                    <SevenSeg
+                      value={shotClockStr}
+                      label={`샷클락 ${shotClockStr}초`}
+                      className={
+                        gameMode
+                          ? 'h-[58px] sm:h-[70px] md:h-[82px] lg:h-[92px] [@media(max-height:520px)]:h-[38px]'
+                          : 'h-[60px] sm:h-[72px] md:h-[86px] lg:h-[98px]'
+                      }
+                    />
+                  </div>
+                </button>
               </div>
 
-              <div className="w-full max-w-[460px] rounded-[20px] bg-[#0c1322]/90 backdrop-blur-md border border-white/10 p-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.06)]">
-                <div className="grid grid-cols-[1.3fr_1fr_1fr_auto] gap-1.5">
+              <div className="w-full max-w-[380px] rounded-[20px] bg-[#0c1322]/90 backdrop-blur-md border border-white/10 p-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.06)]">
+                <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
                   <button
                     type="button"
-                    onClick={() => onClockAction('run')}
-                    className={`min-h-[48px] sm:min-h-[52px] w-full px-3 rounded-2xl font-bold tracking-wide text-sm sm:text-base flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-all active:scale-[0.98] ${
-                      running
-                        ? 'bg-gradient-to-b from-[#f97316] to-[#ea580c] hover:from-[#fb923c] hover:to-[#ea580c] text-white shadow-[0_4px_16px_rgba(249,115,22,0.35),inset_0_1px_0_rgba(255,255,255,0.28)]'
-                        : 'bg-gradient-to-b from-[#10b981] to-[#059669] hover:from-[#34d399] hover:to-[#059669] text-white shadow-[0_4px_16px_rgba(16,185,129,0.32),inset_0_1px_0_rgba(255,255,255,0.28)]'
-                    }`}
+                    onClick={() => onClockAction('14')}
+                    className="min-h-[48px] sm:min-h-[52px] w-full px-2 rounded-2xl bg-gradient-to-b from-[#1f1e2e] to-[#131726] hover:from-[#2b293f] hover:to-[#191d30] border border-[#f59e0b]/35 flex items-center justify-center tabular-nums whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all active:scale-[0.98]"
                   >
-                    {running ? (
-                      <Pause className="w-4 h-4 fill-current shrink-0" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current shrink-0" />
-                    )}
-                    {running ? '정지' : '시작'}
+                    <span className="inline-flex items-baseline gap-0.5">
+                      <span className="font-display text-xl sm:text-2xl font-bold leading-none tracking-tight text-[#fbbf24]">
+                        14
+                      </span>
+                      <span className="text-xs font-semibold text-[#94a3b8]">초</span>
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -491,18 +501,6 @@ export function Scoreboard({
                     <span className="inline-flex items-baseline gap-0.5">
                       <span className="font-display text-xl sm:text-2xl font-bold leading-none tracking-tight text-[#38bdf8]">
                         24
-                      </span>
-                      <span className="text-xs font-semibold text-[#94a3b8]">초</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onClockAction('14')}
-                    className="min-h-[48px] sm:min-h-[52px] w-full px-2 rounded-2xl bg-gradient-to-b from-[#1f1e2e] to-[#131726] hover:from-[#2b293f] hover:to-[#191d30] border border-[#f59e0b]/35 flex items-center justify-center tabular-nums whitespace-nowrap cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all active:scale-[0.98]"
-                  >
-                    <span className="inline-flex items-baseline gap-0.5">
-                      <span className="font-display text-xl sm:text-2xl font-bold leading-none tracking-tight text-[#fbbf24]">
-                        14
                       </span>
                       <span className="text-xs font-semibold text-[#94a3b8]">초</span>
                     </span>

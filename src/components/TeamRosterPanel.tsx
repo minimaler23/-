@@ -195,28 +195,15 @@ export function TeamRosterPanel({
     >
       <div className={`flex flex-col items-center gap-1 border-b border-line-subtle ${gameMode ? 'pb-1' : 'pb-1.5'}`}>
         <div className="flex items-center justify-center gap-1.5 flex-wrap w-full">
-          <h3 className="text-sm sm:text-base font-bold text-ink truncate max-w-[140px]">
+          <h3
+            onClick={() => gameMode && onTogglePossession?.(teamIndex)}
+            title={gameMode && onTogglePossession ? '탭하여 공격권 전환' : undefined}
+            className={`text-sm sm:text-base font-bold text-ink truncate max-w-[140px] ${
+              gameMode && onTogglePossession ? 'cursor-pointer' : ''
+            }`}
+          >
             {teamLabel}
           </h3>
-          {gameMode && onTogglePossession && (
-            <button
-              type="button"
-              onClick={() => onTogglePossession(teamIndex)}
-              title="공격권 전환"
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
-                hasPossession
-                  ? 'bg-[#f97316] border-[#fb923c] text-white shadow-[0_0_10px_rgba(249,115,22,0.4)]'
-                  : 'bg-surface-inset border-line text-ink-muted hover:text-ink'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  hasPossession ? 'bg-white' : 'bg-ink-muted/60'
-                }`}
-              />
-              공격
-            </button>
-          )}
           <button
             type="button"
             onClick={() => onToggleTeamColor(teamIndex)}

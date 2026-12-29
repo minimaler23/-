@@ -58,6 +58,7 @@ export interface Game {
   len?: number; // regular quarter length in ms (default 600000)
   poss?: number | null; // team index with possession arrow
   to?: number[]; // remaining timeouts per team
+  tadj?: Record<string, { pts?: number; pf?: number }>; // direct clock-screen adjustments keyed by `${teamIndex}:${quarter}`
   done?: boolean;
   doneAt?: number;
   synced?: number;
@@ -69,6 +70,7 @@ export interface AppStore {
   members: string[];
   pos: Record<string, Position>;
   autoShot?: boolean; // auto-reset shot clock to 24s on made 2pt/3pt
+  showTimeout?: boolean; // show timeout controls on scoreboard (default false)
   lastBackup?: number;
   hintOff?: boolean;
 }

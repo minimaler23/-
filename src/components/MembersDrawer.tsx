@@ -115,7 +115,7 @@ export function MembersDrawer({
             )}
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap gap-1.5 sm:gap-2 min-w-0">
             <input
               type="text"
               value={input}
@@ -125,47 +125,49 @@ export function MembersDrawer({
               }}
               placeholder="이름 (쉼표로 여러 명)"
               aria-label="참여자 이름"
-              className="flex-1 min-w-[140px] min-h-[42px] px-3 rounded-xl bg-surface-inset border border-line focus:border-accent text-sm text-ink outline-none"
+              className="w-full sm:flex-1 min-w-0 h-[38px] sm:h-[42px] px-3 rounded-xl bg-surface-inset border border-line focus:border-accent text-xs sm:text-sm text-ink outline-none"
             />
-            <select
-              value={pos}
-              onChange={(e) => setPos(e.target.value as Position)}
-              aria-label="포지션"
-              className="min-h-[42px] px-2.5 rounded-xl bg-surface-inset border border-line text-sm text-ink outline-none"
-            >
-              <option value="">포지션</option>
-              <option value="G">가드</option>
-              <option value="F">포워드</option>
-              <option value="C">센터</option>
-            </select>
-            <button
-              type="button"
-              onClick={handleAdd}
-              className="min-h-[42px] px-4 rounded-xl bg-accent hover:opacity-90 text-accent-ink text-sm font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              추가
-            </button>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+              <select
+                value={pos}
+                onChange={(e) => setPos(e.target.value as Position)}
+                aria-label="포지션"
+                className="flex-1 sm:flex-none h-[38px] sm:h-[42px] px-2.5 rounded-xl bg-surface-inset border border-line text-xs sm:text-sm text-ink outline-none min-w-0"
+              >
+                <option value="">포지션</option>
+                <option value="G">가드</option>
+                <option value="F">포워드</option>
+                <option value="C">센터</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleAdd}
+                className="h-[38px] sm:h-[42px] px-4 rounded-xl bg-accent hover:opacity-90 text-accent-ink text-xs sm:text-sm font-bold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                추가
+              </button>
+            </div>
           </div>
 
           {hasAnyTeamMembers && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               {activePair.map((t) => {
                 const active = getActivePlayers(game, t);
                 return (
                   <div
                     key={t}
-                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-inset border border-line-subtle text-xs"
+                    className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl bg-surface-inset border border-line-subtle text-xs max-w-full min-w-0"
                   >
-                    <b className="text-ink">{getTeamName(game, t)}</b>
-                    <span className="text-ink-muted tabular-nums">{active.length}명</span>
+                    <b className="text-ink truncate max-w-[110px]">{getTeamName(game, t)}</b>
+                    <span className="text-ink-muted tabular-nums shrink-0">{active.length}명</span>
                     <button
                       type="button"
                       onClick={() => onRefillQuarter(t)}
-                      className="min-h-[26px] px-2 rounded-lg bg-surface hover:bg-surface-elevated border border-line text-[11px] font-semibold text-accent flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="h-[26px] px-2 rounded-lg bg-surface hover:bg-surface-elevated border border-line text-[11px] font-semibold text-accent flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      <RefreshCw className="w-3 h-3" />
-                      {getQuarterLabel(quarter)} 다시 채우기
+                      <RefreshCw className="w-3 h-3 shrink-0" />
+                      {getQuarterLabel(quarter)} 채우기
                     </button>
                   </div>
                 );
@@ -191,7 +193,7 @@ export function MembersDrawer({
                 return (
                   <div
                     key={`${n}-${i}`}
-                    className={`flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-inset border border-line-subtle ${
+                    className={`flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-inset border border-line-subtle min-w-0 overflow-hidden ${
                       isExcluded ? 'opacity-70' : ''
                     }`}
                   >
@@ -212,91 +214,93 @@ export function MembersDrawer({
                               setEditingIndex(-1);
                             }
                           }}
-                          className="flex-1 min-w-0 min-h-[36px] px-2 rounded-lg bg-surface border border-accent text-sm text-ink outline-none"
+                          className="flex-1 min-w-0 min-h-[34px] px-2 rounded-lg bg-surface border border-accent text-xs sm:text-sm text-ink outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => handleRenameSubmit(i)}
-                          className="min-h-[36px] px-2.5 rounded-lg bg-accent text-accent-ink text-xs font-bold shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-2.5 rounded-lg bg-accent text-accent-ink text-xs font-bold shrink-0 cursor-pointer"
                         >
                           저장
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingIndex(-1)}
-                          className="min-h-[36px] px-2 rounded-lg border border-line text-ink-muted text-xs shrink-0 cursor-pointer"
+                          className="min-h-[34px] px-2 rounded-lg border border-line text-ink-muted text-xs shrink-0 cursor-pointer"
                         >
                           취소
                         </button>
                       </>
                     ) : (
                       <>
-                        {/* 1. Name */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingIndex(i);
-                            setEditingValue(n);
-                          }}
-                          aria-label={`${n} 이름 수정`}
-                          className={`flex-1 min-w-[74px] min-h-[34px] text-left font-semibold text-sm text-ink hover:text-accent flex items-center gap-1 truncate cursor-pointer ${
-                            isExcluded ? 'line-through text-ink-muted' : ''
-                          }`}
-                        >
-                          <span className="truncate">{n}</span>
-                          <Pencil className="w-3 h-3 opacity-45 shrink-0" />
-                        </button>
-
-                        {/* 2. Rotation Number Select (Between Name and Position) */}
-                        {assignedTeam >= 0 && !isExcluded && teamActivePlayers.length > 0 && (
-                          <select
-                            value={rotNumber}
-                            aria-label={`${n} 로테이션 번호`}
-                            onChange={(e) =>
-                              onSwapRotation(assignedTeam, n, Number(e.target.value))
-                            }
-                            className={`w-[60px] min-h-[34px] px-1.5 rounded-lg border text-xs font-bold tabular-nums outline-none shrink-0 cursor-pointer ${
-                              TEAM_ROT_STYLES[assignedTeam] ||
-                              'bg-surface border-line text-ink'
+                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                          {/* 1. Name */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingIndex(i);
+                              setEditingValue(n);
+                            }}
+                            aria-label={`${n} 이름 수정`}
+                            className={`flex-1 min-w-[56px] min-h-[32px] text-left font-semibold text-xs sm:text-sm text-ink hover:text-accent flex items-center gap-1 truncate cursor-pointer ${
+                              isExcluded ? 'line-through text-ink-muted' : ''
                             }`}
                           >
-                            {teamActivePlayers.map((_, k) => (
-                              <option
-                                key={k}
-                                value={k + 1}
-                                className="bg-surface text-ink font-semibold"
-                              >
-                                {k + 1}번
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        {assignedTeam >= 0 && isExcluded && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-line/60 text-[10px] font-semibold text-ink-muted shrink-0">
-                            제외됨
-                          </span>
-                        )}
+                            <span className="truncate">{n}</span>
+                            <Pencil className="w-3 h-3 opacity-45 shrink-0" />
+                          </button>
 
-                        {/* 3. Position Buttons */}
-                        <div className="flex gap-1 shrink-0">
-                          {(['G', 'F', 'C'] as const).map((k) => (
-                            <button
-                              key={k}
-                              type="button"
-                              onClick={() => onTogglePosition(i, k)}
-                              className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
-                                currentPos === k
-                                  ? 'bg-[#8b5cf6] border-[#8b5cf6] text-white'
-                                  : 'bg-surface border-line text-ink-muted hover:text-ink'
+                          {/* 2. Rotation Number Select (Between Name and Position) */}
+                          {assignedTeam >= 0 && !isExcluded && teamActivePlayers.length > 0 && (
+                            <select
+                              value={rotNumber}
+                              aria-label={`${n} 로테이션 번호`}
+                              onChange={(e) =>
+                                onSwapRotation(assignedTeam, n, Number(e.target.value))
+                              }
+                              className={`w-[54px] sm:w-[60px] h-[32px] px-1 rounded-lg border text-[11px] sm:text-xs font-bold tabular-nums outline-none shrink-0 cursor-pointer ${
+                                TEAM_ROT_STYLES[assignedTeam] ||
+                                'bg-surface border-line text-ink'
                               }`}
                             >
-                              {POS_LABELS[k][0]}
-                            </button>
-                          ))}
+                              {teamActivePlayers.map((_, k) => (
+                                <option
+                                  key={k}
+                                  value={k + 1}
+                                  className="bg-surface text-ink font-semibold"
+                                >
+                                  {k + 1}번
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {assignedTeam >= 0 && isExcluded && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-line/60 text-[10px] font-semibold text-ink-muted shrink-0">
+                              제외됨
+                            </span>
+                          )}
+
+                          {/* 3. Position Buttons */}
+                          <div className="flex gap-1 shrink-0">
+                            {(['G', 'F', 'C'] as const).map((k) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => onTogglePosition(i, k)}
+                                className={`h-[32px] min-w-[26px] px-1.5 sm:px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                                  currentPos === k
+                                    ? 'bg-[#8b5cf6] border-[#8b5cf6] text-white'
+                                    : 'bg-surface border-line text-ink-muted hover:text-ink'
+                                }`}
+                              >
+                                {POS_LABELS[k][0]}
+                              </button>
+                            ))}
+                          </div>
                         </div>
 
                         {/* 4. Team Assignment + Exclude/Restore + Delete */}
-                        <div className="flex items-center gap-1 pl-1.5 border-l border-line shrink-0 ml-auto">
+                        <div className="flex items-center justify-end gap-1 w-full sm:w-auto sm:pl-1.5 sm:border-l sm:border-line shrink-0">
                           {game.teams.map((teamMembers, t) => {
                             const active = teamMembers.includes(n);
                             return (
@@ -304,7 +308,7 @@ export function MembersDrawer({
                                 key={t}
                                 type="button"
                                 onClick={() => onAssignTeam(t, n)}
-                                className={`min-h-[34px] min-w-[28px] px-2 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                                className={`h-[30px] sm:h-[32px] min-w-[28px] px-2 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
                                   active
                                     ? 'bg-accent border-accent text-accent-ink'
                                     : 'bg-surface border-line text-ink-muted hover:text-ink'
@@ -319,7 +323,7 @@ export function MembersDrawer({
                             <button
                               type="button"
                               onClick={() => onToggleExclude(assignedTeam, n)}
-                              className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              className={`h-[30px] sm:h-[32px] px-2 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                                 isExcluded
                                   ? 'bg-accent/15 border-accent/60 text-accent'
                                   : 'bg-surface border-line text-ink-muted hover:border-[#f59e0b]/60 hover:text-ink'
@@ -333,7 +337,7 @@ export function MembersDrawer({
                             type="button"
                             onClick={() => onDeleteMember(i)}
                             aria-label={`${n} 명단에서 삭제`}
-                            className="min-h-[34px] min-w-[30px] flex items-center justify-center rounded-lg text-ink-muted hover:text-[#ef4444] hover:bg-[#dc2626]/10 shrink-0 cursor-pointer"
+                            className="h-[30px] sm:h-[32px] w-[28px] flex items-center justify-center rounded-lg text-ink-muted hover:text-[#ef4444] hover:bg-[#dc2626]/10 shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

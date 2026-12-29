@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   Maximize2,
   Minimize2,
-  Pause,
-  Play,
   RotateCcw,
   Settings2,
   Volume2,
@@ -33,6 +31,7 @@ import {
 } from '../lib/storage';
 import type { ClockRoomState } from '../types';
 import { SevenSeg } from './SevenSeg';
+import { TapAdjustButton } from './TapAdjustButton';
 
 interface RemoteClockViewProps {
   roomId: string;
@@ -179,6 +178,30 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
     }
   };
 
+  const handleAdjustTeam = async (
+    slot: 'A' | 'B',
+    field: 'score' | 'foul',
+    delta: 1 | -1
+  ) => {
+    if (!room) return;
+    const t = Date.now();
+    try {
+      if (field === 'score') {
+        const key = slot === 'A' ? 'teamAScore' : 'teamBScore';
+        const nextVal = Math.max(0, Math.min(999, room[key] + delta));
+        if (nextVal === room[key]) return;
+        await updateClockRoom(roomId, { [key]: nextVal, updatedAtMs: t });
+      } else {
+        const key = slot === 'A' ? 'teamAFouls' : 'teamBFouls';
+        const nextVal = Math.max(0, Math.min(99, room[key] + delta));
+        if (nextVal === room[key]) return;
+        await updateClockRoom(roomId, { [key]: nextVal, updatedAtMs: t });
+      }
+    } catch {
+      setErrorMsg('점수·파울 변경에 실패했습니다. 다시 시도해 주세요.');
+    }
+  };
+
   const toggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -236,11 +259,11 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
   const shotClockStr = formatShotClock(live.s);
 
   const leftTeam = room.swapped
-    ? { name: room.teamBName, score: room.teamBScore, fouls: room.teamBFouls }
-    : { name: room.teamAName, score: room.teamAScore, fouls: room.teamAFouls };
+    ? { slot: 'B' as const, name: room.teamBName, score: room.teamBScore, fouls: room.teamBFouls }
+    : { slot: 'A' as const, name: room.teamAName, score: room.teamAScore, fouls: room.teamAFouls };
   const rightTeam = room.swapped
-    ? { name: room.teamAName, score: room.teamAScore, fouls: room.teamAFouls }
-    : { name: room.teamBName, score: room.teamBScore, fouls: room.teamBFouls };
+    ? { slot: 'A' as const, name: room.teamAName, score: room.teamAScore, fouls: room.teamAFouls }
+    : { slot: 'B' as const, name: room.teamBName, score: room.teamBScore, fouls: room.teamBFouls };
 
   return (
     <div className="fixed inset-0 bg-[#050811] text-white flex flex-col justify-between gap-2 [@media(max-height:520px)]:gap-1.5 p-2 sm:p-3 [@media(max-height:520px)]:py-1.5 [@media(max-height:520px)]:px-2.5 select-none overflow-hidden">
@@ -303,22 +326,47 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
           </div>
         )}
 
-        {/* Giant Clocks */}
-        <div className="flex-[1.12] min-h-0 w-full flex flex-col sm:flex-row [@media(max-height:520px)]:flex-row items-center justify-center gap-3 sm:gap-8 lg:gap-12 [@media(max-height:520px)]:gap-6 overflow-hidden">
-          <div className="led-red w-full sm:w-auto [@media(max-height:520px)]:w-auto h-auto sm:h-full [@media(max-height:520px)]:h-full flex items-center justify-center min-w-0">
-            <SevenSeg
-              value={gameClockStr}
-              label={`경기 시간 ${gameClockStr}`}
-              className="h-[min(22vh,33vw)] sm:h-[min(42vh,25vw)] [@media(max-height:520px)]:h-[min(41vh,24vw)] max-h-full"
-            />
-          </div>
-          <div className="led-amber shrink-0 h-auto sm:h-full [@media(max-height:520px)]:h-full flex items-center justify-center">
-            <SevenSeg
-              value={shotClockStr}
-              label={`샷클락 ${shotClockStr}초`}
-              className="h-[min(22vh,46vw)] sm:h-[min(30vh,18vw)] [@media(max-height:520px)]:h-[min(30vh,17vw)] max-h-full"
-            />
-          </div>
+        {/* Giant Clocks (Two separate tappable areas: game clock & 24s shot clock) */}
+        <div className="flex-[1.12] min-h-0 w-full flex flex-col sm:flex-row [@media(max-height:520px)]:flex-row items-stretch justify-center gap-2 sm:gap-4 [@media(max-height:520px)]:gap-2.5 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => void handleAction('run')}
+            aria-label={room.running ? '경기 시간 정지' : '경기 시간 시작'}
+            title="탭하여 시작/정지"
+            className={`flex-[1.5] min-h-0 min-w-0 flex items-center justify-center rounded-2xl sm:rounded-3xl border-2 px-3 py-2 cursor-pointer transition-all active:scale-[0.985] overflow-hidden ${
+              room.running
+                ? 'bg-gradient-to-br from-[#1f0d12] to-[#0a080c] border-[#ef4444]/55 shadow-[0_0_24px_rgba(239,68,68,0.22)]'
+                : 'bg-gradient-to-br from-[#111622] to-[#080b12] border-white/12 hover:border-[#ef4444]/40'
+            }`}
+          >
+            <div className="led-red w-full h-full flex items-center justify-center min-w-0">
+              <SevenSeg
+                value={gameClockStr}
+                label={`경기 시간 ${gameClockStr}`}
+                className="h-[min(21vh,31vw)] sm:h-[min(40vh,24vw)] [@media(max-height:520px)]:h-[min(39vh,23vw)] max-h-full"
+              />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleAction('run')}
+            aria-label={room.running ? '24초 시계 정지' : '24초 시계 시작'}
+            title="탭하여 시작/정지"
+            className={`flex-1 min-h-0 min-w-0 flex items-center justify-center rounded-2xl sm:rounded-3xl border-2 px-3 py-2 cursor-pointer transition-all active:scale-[0.985] overflow-hidden ${
+              room.running
+                ? 'bg-gradient-to-br from-[#21180a] to-[#0b0907] border-[#f59e0b]/60 shadow-[0_0_24px_rgba(245,158,11,0.22)]'
+                : 'bg-gradient-to-br from-[#14131c] to-[#080b12] border-[#f59e0b]/25 hover:border-[#f59e0b]/50'
+            }`}
+          >
+            <div className="led-amber w-full h-full flex items-center justify-center">
+              <SevenSeg
+                value={shotClockStr}
+                label={`샷클락 ${shotClockStr}초`}
+                className="h-[min(21vh,44vw)] sm:h-[min(32vh,19vw)] [@media(max-height:520px)]:h-[min(32vh,18vw)] max-h-full"
+              />
+            </div>
+          </button>
         </div>
 
         {/* Full-Width Giant Team Score Cards */}
@@ -368,8 +416,10 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
                       {team.name}
                     </span>
                   </div>
-                  <div
-                    className={`inline-flex items-baseline gap-2 sm:gap-3 px-3 sm:px-5 [@media(max-height:520px)]:px-3 py-1 sm:py-2 [@media(max-height:520px)]:py-1 rounded-2xl border-2 ${foulTone} tabular-nums shadow-sm`}
+                  <TapAdjustButton
+                    onAdjust={(delta) => void handleAdjustTeam(team.slot, 'foul', delta)}
+                    ariaLabel={`${team.name} 팀 파울 ${team.fouls}, 탭 +1, 두 손가락 탭 −1`}
+                    className={`inline-flex items-baseline gap-2 sm:gap-3 px-3 sm:px-5 [@media(max-height:520px)]:px-3 py-1 sm:py-2 [@media(max-height:520px)]:py-1 rounded-2xl border-2 ${foulTone} tabular-nums shadow-sm hover:brightness-110`}
                   >
                     <span className="text-xs sm:text-xl lg:text-2xl [@media(max-height:520px)]:text-sm font-extrabold opacity-95 whitespace-nowrap">
                       팀 파울
@@ -379,15 +429,19 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
                     >
                       {team.fouls}
                     </b>
-                  </div>
+                  </TapAdjustButton>
                 </div>
-                <div className={`${team.ledClass} flex-1 min-w-0 h-auto sm:h-full [@media(max-height:520px)]:h-full w-full sm:w-auto flex items-center justify-center sm:justify-end [@media(max-height:520px)]:justify-end overflow-hidden`}>
+                <TapAdjustButton
+                  onAdjust={(delta) => void handleAdjustTeam(team.slot, 'score', delta)}
+                  ariaLabel={`${team.name} 점수 ${team.score}, 탭 +1, 두 손가락 탭 −1`}
+                  className={`${team.ledClass} flex-1 min-w-0 h-auto sm:h-full [@media(max-height:520px)]:h-full w-full sm:w-auto flex items-center justify-center sm:justify-end [@media(max-height:520px)]:justify-end rounded-2xl border border-transparent hover:border-white/15 px-1 sm:px-2 overflow-hidden`}
+                >
                   <SevenSeg
                     value={String(team.score).padStart(2, '0')}
                     label={`${team.name} 점수 ${team.score}`}
                     className="h-[min(18vh,30vw)] sm:h-[min(34vh,21vw)] [@media(max-height:520px)]:h-[min(30vh,22vw)] max-h-full"
                   />
-                </div>
+                </TapAdjustButton>
               </div>
             );
           })}
@@ -395,7 +449,10 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
       </div>
 
       {/* Sleek Bottom Control Dock */}
-      <div className="flex flex-col gap-2 shrink-0 max-w-xl w-full mx-auto">
+      <div className="flex flex-col gap-1.5 shrink-0 max-w-xl w-full mx-auto">
+        <p className="text-[10px] sm:text-[11px] text-[#94a3b8]/70 text-center leading-none pointer-events-none">
+          점수·파울: 탭 +1 · 두 손가락 탭 −1
+        </p>
         {showAdjust && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-2 rounded-2xl bg-[#0c1322]/90 backdrop-blur-md border border-white/10">
             {[
@@ -427,22 +484,18 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
         )}
 
         <div className="rounded-[22px] bg-[#0c1322]/90 backdrop-blur-md border border-white/10 p-1.5 [@media(max-height:520px)]:p-1 shadow-[0_12px_40px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]">
-          <div className="grid grid-cols-[1.35fr_1fr_1fr_auto] gap-1.5">
+          <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
             <button
               type="button"
-              onClick={() => void handleAction('run')}
-              className={`min-h-[54px] sm:min-h-[60px] [@media(max-height:520px)]:min-h-[44px] rounded-2xl font-bold tracking-wide text-base sm:text-lg flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.98] ${
-                room.running
-                  ? 'bg-gradient-to-b from-[#f97316] to-[#ea580c] hover:from-[#fb923c] hover:to-[#ea580c] text-white shadow-[0_4px_18px_rgba(249,115,22,0.38),inset_0_1px_0_rgba(255,255,255,0.28)]'
-                  : 'bg-gradient-to-b from-[#10b981] to-[#059669] hover:from-[#34d399] hover:to-[#059669] text-white shadow-[0_4px_18px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.28)]'
-              }`}
+              onClick={() => void handleAction('14')}
+              className="min-h-[54px] sm:min-h-[60px] [@media(max-height:520px)]:min-h-[44px] rounded-2xl bg-gradient-to-b from-[#1f1e2e] to-[#131726] hover:from-[#2b293f] hover:to-[#191d30] border border-[#f59e0b]/35 flex items-center justify-center tabular-nums cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all active:scale-[0.98]"
             >
-              {room.running ? (
-                <Pause className="w-5 h-5 fill-current" />
-              ) : (
-                <Play className="w-5 h-5 fill-current" />
-              )}
-              {room.running ? '정지' : '시작'}
+              <span className="inline-flex items-baseline gap-0.5">
+                <span className="font-display text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl font-bold leading-none tracking-tight text-[#fbbf24]">
+                  14
+                </span>
+                <span className="text-xs sm:text-sm font-semibold text-[#94a3b8]">초</span>
+              </span>
             </button>
             <button
               type="button"
@@ -452,18 +505,6 @@ export function RemoteClockView({ roomId, onExit }: RemoteClockViewProps) {
               <span className="inline-flex items-baseline gap-0.5">
                 <span className="font-display text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl font-bold leading-none tracking-tight text-[#38bdf8]">
                   24
-                </span>
-                <span className="text-xs sm:text-sm font-semibold text-[#94a3b8]">초</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleAction('14')}
-              className="min-h-[54px] sm:min-h-[60px] [@media(max-height:520px)]:min-h-[44px] rounded-2xl bg-gradient-to-b from-[#1f1e2e] to-[#131726] hover:from-[#2b293f] hover:to-[#191d30] border border-[#f59e0b]/35 flex items-center justify-center tabular-nums cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-all active:scale-[0.98]"
-            >
-              <span className="inline-flex items-baseline gap-0.5">
-                <span className="font-display text-2xl sm:text-3xl [@media(max-height:520px)]:text-xl font-bold leading-none tracking-tight text-[#fbbf24]">
-                  14
                 </span>
                 <span className="text-xs sm:text-sm font-semibold text-[#94a3b8]">초</span>
               </span>

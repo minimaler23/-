@@ -7,11 +7,9 @@ import {
   Image as ImageIcon,
   Maximize2,
   MessageSquare,
-  Moon,
   MoreHorizontal,
   Plus,
   Send,
-  Sun,
   Trophy,
   Wifi,
   X,
@@ -64,6 +62,7 @@ import {
 } from './lib/constants';
 import { copyScoreImage } from './lib/scoreCanvas';
 import {
+  applyTeamAdjustment,
   autoFillQuarterIfEmpty,
   buildBackupPayload,
   buildExcelBlob,
@@ -84,9 +83,12 @@ import {
   getPosition,
   getQuarterClock,
   getQuickStatsMap,
+  getTeamFoulAdjTotal,
   getTeamJerseyColor,
   getTeamName,
+  getTeamScoreAdj,
   getTeamTimeouts,
+  hasTeamAdjustments,
   isThreeTeamMode,
   refillTeamQuarter,
   renameMemberInStore,
@@ -271,6 +273,7 @@ function RecorderWorkspace({
   const game = store.games[store.i] || store.games[0];
   const gameNo = getGameNumber(store.games, store.i);
   const autoShot = store.autoShot !== false;
+  const showTimeout = Boolean(store.showTimeout);
 
   const otherModeCount = useMemo(() => {
     const other = getOtherModeStore(mode);
@@ -596,6 +599,27 @@ function RecorderWorkspace({
     [updateCurrentGame]
   );
 
+  const handleAdjustTeamScore = useCallback(
+    (teamIndex: number, delta: 1 | -1) => {
+      const q = quarterRef.current;
+      updateCurrentGame((g) => applyTeamAdjustment(g, teamIndex, q, 'pts', delta));
+    },
+    [updateCurrentGame]
+  );
+
+  const handleAdjustTeamFoul = useCallback(
+    (teamIndex: number, delta: 1 | -1) => {
+      const q = quarterRef.current;
+      updateCurrentGame((g) => applyTeamAdjustment(g, teamIndex, q, 'pf', delta));
+    },
+    [updateCurrentGame]
+  );
+
+  const handleClearTeamAdjustments = useCallback(() => {
+    updateCurrentGame((g) => ({ ...g, tadj: undefined }));
+    showToast('직접 조정을 초기화했습니다');
+  }, [showToast, updateCurrentGame]);
+
   const handleUndo = useCallback(() => {
     updateCurrentGame((g) => ({
       ...g,
@@ -698,13 +722,32 @@ function RecorderWorkspace({
         const live = computeLiveClocks(remote, Date.now());
         lastTickRef.current = Date.now();
         setRunning(remote.running);
-        updateCurrentGame((prevG) => ({
-          ...prevG,
-          cl: {
-            ...(prevG.cl || {}),
-            [quarterRef.current]: { g: live.g, s: live.s },
-          },
-        }));
+        const curQ = quarterRef.current;
+        const canSyncDisplay = remote.quarter === curQ;
+        if (canSyncDisplay) {
+          lastDisplayKeyRef.current = `${remote.quarter}|${remote.teamAName}|${remote.teamBName}|${remote.teamAScore}|${remote.teamBScore}|${remote.teamAFouls}|${remote.teamBFouls}|${remote.swapped}`;
+        }
+        updateCurrentGame((prevG) => {
+          let nextG: Game = {
+            ...prevG,
+            cl: {
+              ...(prevG.cl || {}),
+              [curQ]: { g: live.g, s: live.s },
+            },
+          };
+          if (canSyncDisplay) {
+            const pair = getActivePair(prevG, curQ);
+            const dAS = remote.teamAScore - computeTeamTotal(prevG, pair[0]);
+            const dBS = remote.teamBScore - computeTeamTotal(prevG, pair[1]);
+            const dAF = remote.teamAFouls - computeTeamFouls(prevG, pair[0], curQ);
+            const dBF = remote.teamBFouls - computeTeamFouls(prevG, pair[1], curQ);
+            if (dAS !== 0) nextG = applyTeamAdjustment(nextG, pair[0], curQ, 'pts', dAS);
+            if (dBS !== 0) nextG = applyTeamAdjustment(nextG, pair[1], curQ, 'pts', dBS);
+            if (dAF !== 0) nextG = applyTeamAdjustment(nextG, pair[0], curQ, 'pf', dAF);
+            if (dBF !== 0) nextG = applyTeamAdjustment(nextG, pair[1], curQ, 'pf', dBF);
+          }
+          return nextG;
+        });
       },
       () => {
         showToast('⚠ 실시간 시계 동기화 연결이 끊겼습니다');
@@ -1340,13 +1383,13 @@ function RecorderWorkspace({
     >
       {/* Top Toolbar */}
       {!gameMode && (
-        <header className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <header className="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
           <button
             type="button"
             onClick={onBackHome}
             aria-label="모드 선택으로 돌아가기"
             title="모드 선택"
-            className="min-h-[42px] min-w-[42px] px-2.5 rounded-full bg-surface hover:bg-surface-elevated border border-line text-ink flex items-center justify-center shrink-0 cursor-pointer"
+            className="h-[40px] w-[40px] sm:h-[42px] sm:w-[42px] rounded-full bg-surface hover:bg-surface-elevated border border-line text-ink flex items-center justify-center shrink-0 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -1359,7 +1402,7 @@ function RecorderWorkspace({
               setSelectedKey(null);
               setLogQuarterFilter('all');
             }}
-            className="flex-1 min-w-[140px] min-h-[42px] px-3 rounded-xl bg-surface border border-line text-sm font-medium text-ink outline-none"
+            className="flex-1 min-w-0 h-[40px] sm:h-[42px] px-2.5 sm:px-3 rounded-xl bg-surface border border-line text-xs sm:text-sm font-medium text-ink outline-none truncate"
           >
             {store.games.map((g, i) => (
               <option key={`${g.date}-${i}`} value={i}>
@@ -1372,24 +1415,10 @@ function RecorderWorkspace({
 
           <button
             type="button"
-            onClick={onToggleTheme}
-            aria-label="테마 전환"
-            title={theme === 'dark' ? '라이트 모드' : '다크 모드'}
-            className="min-h-[42px] min-w-[42px] rounded-full bg-surface hover:bg-surface-elevated border border-line text-ink flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-[#fbbf24]" />
-            ) : (
-              <Moon className="w-4 h-4 text-accent" />
-            )}
-          </button>
-
-          <button
-            type="button"
             onClick={handleNewGame}
-            className="min-h-[42px] px-3.5 rounded-full bg-surface hover:bg-surface-elevated border border-line text-xs sm:text-sm font-semibold text-ink flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-[40px] sm:h-[42px] px-2.5 sm:px-3.5 rounded-full bg-surface hover:bg-surface-elevated border border-line text-xs sm:text-sm font-semibold text-ink flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-accent" />
+            <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-accent shrink-0" />
             새 경기
           </button>
 
@@ -1397,13 +1426,13 @@ function RecorderWorkspace({
             type="button"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
-            className={`min-h-[42px] px-3.5 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`h-[40px] sm:h-[42px] px-2.5 sm:px-3.5 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               menuOpen
                 ? 'bg-accent border-accent text-accent-ink'
                 : 'bg-surface hover:bg-surface-elevated border-line text-ink'
             }`}
           >
-            <MoreHorizontal className="w-4 h-4" />
+            <MoreHorizontal className="w-4 h-4 shrink-0" />
             더보기
           </button>
         </header>
@@ -1415,6 +1444,7 @@ function RecorderWorkspace({
           game={game}
           hasClock={config.hasClock}
           autoShot={autoShot}
+          showTimeout={showTimeout}
           theme={theme}
           onCopyLedger={() => void handleCopyLedger()}
           onCopyResult={() => void handleCopyResult()}
@@ -1426,6 +1456,9 @@ function RecorderWorkspace({
           }}
           onToggleAutoShot={() =>
             setStore((prev) => ({ ...prev, autoShot: !(prev.autoShot !== false) }))
+          }
+          onToggleShowTimeout={() =>
+            setStore((prev) => ({ ...prev, showTimeout: !prev.showTimeout }))
           }
           onToggleTheme={onToggleTheme}
           onPlaceChange={(place) => updateCurrentGame((g) => ({ ...g, place }))}
@@ -1680,6 +1713,7 @@ function RecorderWorkspace({
           showAdj={showAdj}
           swapped={swapped}
           autoShot={autoShot}
+          showTimeout={showTimeout}
           onSelectQuarter={handleSelectQuarter}
           onOtAction={handleOtAction}
           onTeamNameChange={(t, name) =>
@@ -1875,6 +1909,32 @@ function RecorderWorkspace({
           </div>
         </div>
 
+        {hasTeamAdjustments(game) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-surface-inset border border-line-subtle text-[11px] sm:text-xs text-ink-soft tabular-nums">
+            <span className="truncate">
+              시계 조정:{' '}
+              {game.teams
+                .flatMap((_, t) => {
+                  const s = getTeamScoreAdj(game, t);
+                  const f = getTeamFoulAdjTotal(game, t);
+                  const name = getTeamName(game, t);
+                  const parts: string[] = [];
+                  if (s !== 0) parts.push(`${name} 점수 ${s > 0 ? `+${s}` : s}`);
+                  if (f !== 0) parts.push(`${name} 파울 ${f > 0 ? `+${f}` : f}`);
+                  return parts;
+                })
+                .join(' · ')}
+            </span>
+            <button
+              type="button"
+              onClick={handleClearTeamAdjustments}
+              className="text-accent hover:underline font-semibold shrink-0 cursor-pointer"
+            >
+              초기화
+            </button>
+          </div>
+        )}
+
         {recentLogs.length === 0 ? (
           <p className="text-xs text-ink-muted py-1">
             {logQuarterFilter === 'all'
@@ -2067,6 +2127,8 @@ function RecorderWorkspace({
           onCopyShareLink={() => void handleCopyClockShareLink()}
           onStopShare={handleStopClockShare}
           onClockAction={handleClockAction}
+          onAdjustScore={handleAdjustTeamScore}
+          onAdjustFoul={handleAdjustTeamFoul}
           onStartBreak={handleStartBreak}
           onClose={() => setClockFullscreenOpen(false)}
         />
